@@ -1,0 +1,50 @@
+{
+  "name": "@foxy.io/astro",
+  "version": "0.0.0",
+  "description": "",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Foxy/foxy-astro.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Foxy/foxy-astro/issues"
+  },
+  "homepage": "https://github.com/Foxy/foxy-astro#readme",
+  "keywords": [
+    "foxy.io",
+    "foxy",
+    "astro"
+  ],
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "!src/**/*.test.ts"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "check": "astro check",
+    "format": "prettier --write .",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "peerDependencies": {
+    "astro": "^7.0.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "astro": "^7.4.14",
+    "prettier": "^3.10.1",
+    "prettier-plugin-astro": "^1.1.2",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}
