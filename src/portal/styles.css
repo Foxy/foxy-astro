@@ -1,0 +1,14 @@
+foxy-astro-show,
+foxy-astro-sign-out {
+  display: contents;
+}
+
+foxy-astro-show[data-foxy-cloak],
+foxy-astro-sign-out[data-foxy-cloak] {
+  visibility: hidden;
+}
+
+foxy-astro-show [hidden],
+foxy-astro-sign-out [hidden] {
+  display: none !important;
+}

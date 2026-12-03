@@ -1,0 +1,94 @@
+import { getClient, type PortalClient } from "../client/client";
+import { mergeLabels } from "../labels";
+
+const REFRESH_EVENTS = ["foxy:signin", "foxy:signout"];
+
+/**
+ * Base class of the portal's custom elements. Renders in the light DOM.
+ * It connects the element to the Customer API client, merges the labels and
+ * calls `render` on connect and whenever the customer signs in or out.
+ */
+export abstract class FoxyElement extends HTMLElement {
+  protected client!: PortalClient;
+  protected labels: Record<string, string> = mergeLabels();
+  /** Aborted when the element is disconnected; a reconnect gets a fresh one. */
+  protected signal!: AbortSignal;
+
+  #controller: AbortController | null = null;
+
+  protected abstract render(): void | Promise<void>;
+
+  connectedCallback(): void {
+    if (this.#controller && !this.#controller.signal.aborted) return;
+    const base = this.getAttribute("base");
+    if (!base) {
+      console.error(`<${this.localName}> needs a "base" attribute.`);
+      return;
+    }
+    const storage =
+      this.getAttribute("storage") === "local" ? "local" : "cookie";
+    this.client = getClient({ base, storage });
+    this.labels = mergeLabels(this.#parseLabels());
+
+    const controller = new AbortController();
+    this.#controller = controller;
+    this.signal = controller.signal;
+    const refresh = () => void this.#run();
+    for (const name of REFRESH_EVENTS) {
+      document.addEventListener(name, refresh, { signal: controller.signal });
+    }
+    void this.#run().then(() => {
+      if (!controller.signal.aborted) this.reveal();
+    });
+  }
+
+  disconnectedCallback(): void {
+    this.#controller?.abort();
+    this.#controller = null;
+  }
+
+  /** Shows the element's content, which stays hidden until the first render. */
+  protected reveal(): void {
+    this.removeAttribute("data-foxy-cloak");
+  }
+
+  /** Writes `message` to the element's live region, for screen readers. */
+  protected announce(message: string): void {
+    const region = this.querySelector("[data-foxy-live]");
+    if (region) region.textContent = message;
+  }
+
+  protected field<T extends Element>(name: string): T | null {
+    return this.querySelector<T>(`[data-foxy="${name}"]`);
+  }
+
+  async #run(): Promise<void> {
+    try {
+      await this.render();
+    } catch (error) {
+      if (!this.signal.aborted) console.error(error);
+    }
+  }
+
+  #parseLabels(): Record<string, string> | undefined {
+    const raw = this.getAttribute("labels");
+    if (!raw) return undefined;
+    try {
+      const value: unknown = JSON.parse(raw);
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        return value as Record<string, string>;
+      }
+    } catch {
+      // Falls through to the warning.
+    }
+    console.warn(
+      `<${this.localName}> ignored its "labels" attribute: it is not a JSON object.`,
+    );
+    return undefined;
+  }
+}
+
+/** Registers a custom element unless the tag is already taken. */
+export function define(tag: string, ctor: CustomElementConstructor): void {
+  if (!customElements.get(tag)) customElements.define(tag, ctor);
+}

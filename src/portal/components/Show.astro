@@ -1,0 +1,55 @@
+---
+import { baseFor } from "../client/client";
+
+interface Props {
+  /** Shows the content when this holds. */
+  when: "signed-in" | "signed-out" | "subscribed" | "attribute";
+  /** With `when="subscribed"`: only subscriptions with an item with this code. */
+  code?: string;
+  /** With `when="attribute"`: the attribute's name. */
+  name?: string;
+  /** With `when="attribute"`: the attribute's value. */
+  value?: string;
+  /** Store domain such as `shop.example.com`. Defaults to `PUBLIC_FOXY_STORE_DOMAIN`. */
+  store?: string;
+  storage?: "cookie" | "local";
+  labels?: Record<string, string>;
+  class?: string;
+}
+
+const {
+  when,
+  code,
+  name,
+  value,
+  store,
+  storage,
+  labels,
+  class: className,
+} = Astro.props;
+
+const domain = store ?? import.meta.env.PUBLIC_FOXY_STORE_DOMAIN;
+if (!domain) {
+  throw new Error(
+    '<Show> needs a store domain: pass the "store" prop or set PUBLIC_FOXY_STORE_DOMAIN.',
+  );
+}
+---
+
+<foxy-astro-show
+  class:list={["foxy-show", className]}
+  base={baseFor(domain)}
+  storage={storage}
+  labels={labels ? JSON.stringify(labels) : undefined}
+  when={when}
+  code={code}
+  name={name}
+  value={value}
+  data-foxy-cloak
+>
+  <slot />
+</foxy-astro-show>
+
+<script>
+  import "../elements/show";
+</script>

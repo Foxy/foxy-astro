@@ -1,0 +1,40 @@
+---
+import { baseFor } from "../client/client";
+import { mergeLabels } from "../labels";
+
+interface Props {
+  /** Where to go after signing out. */
+  redirect?: string;
+  /** Store domain such as `shop.example.com`. Defaults to `PUBLIC_FOXY_STORE_DOMAIN`. */
+  store?: string;
+  storage?: "cookie" | "local";
+  labels?: Record<string, string>;
+  class?: string;
+}
+
+const { redirect, store, storage, labels, class: className } = Astro.props;
+
+const domain = store ?? import.meta.env.PUBLIC_FOXY_STORE_DOMAIN;
+if (!domain) {
+  throw new Error(
+    '<SignOutButton> needs a store domain: pass the "store" prop or set PUBLIC_FOXY_STORE_DOMAIN.',
+  );
+}
+---
+
+<foxy-astro-sign-out
+  class:list={["foxy-sign-out", className]}
+  base={baseFor(domain)}
+  storage={storage}
+  labels={labels ? JSON.stringify(labels) : undefined}
+  redirect={redirect}
+  data-foxy-cloak
+>
+  <button type="button" class="foxy-button">
+    <slot>{mergeLabels(labels).signOut}</slot>
+  </button>
+</foxy-astro-sign-out>
+
+<script>
+  import "../elements/sign-out";
+</script>
