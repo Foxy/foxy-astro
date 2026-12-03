@@ -127,6 +127,74 @@ describe("FoxyElement", () => {
     );
   });
 
+  it("keeps the cloak until the latest render has settled", async () => {
+    const pending: Array<() => void> = [];
+    const tag = `foxy-astro-probe-${++tagCount}`;
+    define(
+      tag,
+      class extends FoxyElement {
+        protected render(): Promise<void> {
+          return new Promise<void>((resolve) => pending.push(resolve));
+        }
+      },
+    );
+    const element = document.createElement(tag);
+    const base = `https://base-${++baseCount}.example.com/s/customer`;
+    getClient({ base, fetch: vi.fn<typeof fetch>() });
+    element.setAttribute("base", base);
+    element.setAttribute("data-foxy-cloak", "");
+    document.body.append(element);
+    expect(pending).toHaveLength(1);
+
+    // A sign-in during the first render starts a newer one.
+    document.dispatchEvent(new CustomEvent("foxy:signin"));
+    expect(pending).toHaveLength(2);
+
+    pending[0]();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(element.hasAttribute("data-foxy-cloak")).toBe(true);
+
+    pending[1]();
+    await vi.waitFor(() =>
+      expect(element.hasAttribute("data-foxy-cloak")).toBe(false),
+    );
+  });
+
+  it("logs a render failure only for the connection that is still current", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const rejects: Array<(reason: unknown) => void> = [];
+    const tag = `foxy-astro-probe-${++tagCount}`;
+    define(
+      tag,
+      class extends FoxyElement {
+        protected render(): Promise<void> {
+          return new Promise<void>((_resolve, reject) => rejects.push(reject));
+        }
+      },
+    );
+    const element = document.createElement(tag);
+    const base = `https://base-${++baseCount}.example.com/s/customer`;
+    getClient({ base, fetch: vi.fn<typeof fetch>() });
+    element.setAttribute("base", base);
+    document.body.append(element);
+    expect(rejects).toHaveLength(1);
+
+    // Disconnect and reconnect at once: the new connection's signal is live.
+    element.remove();
+    document.body.append(element);
+    expect(rejects).toHaveLength(2);
+
+    rejects[0](new Error("from the ended connection"));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(error).not.toHaveBeenCalled();
+
+    rejects[1](new Error("from the current connection"));
+    await vi.waitFor(() => expect(error).toHaveBeenCalledTimes(1));
+    expect(error.mock.calls[0][0]).toMatchObject({
+      message: "from the current connection",
+    });
+  });
+
   it("merges the labels attribute over the defaults", () => {
     const element = makeProbe({ labels: '{"signOut":"Log out"}' });
     document.body.append(element);

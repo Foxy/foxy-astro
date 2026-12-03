@@ -339,6 +339,25 @@ describe("foxy-astro-show host and failure handling", () => {
     expect(error).not.toHaveBeenCalled();
   });
 
+  it("keeps the host hidden and logs once when the client throws a plain Error", async () => {
+    signIn();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    // The client turns a failed fetch into a PortalError, so reject from the
+    // client itself to reach the path for errors that are not PortalErrors.
+    const get = vi
+      .spyOn(getClient({ base }), "get")
+      .mockRejectedValue(new Error("boom"));
+    const { element } = mount({ when: "subscribed" });
+    await vi.waitFor(() =>
+      expect(element.hasAttribute("data-foxy-cloak")).toBe(false),
+    );
+    expect(element.hidden).toBe(true);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0][0]).toMatchObject({ message: "boom" });
+    get.mockRestore();
+    error.mockRestore();
+  });
+
   it("does not let a stale render overwrite a newer result", async () => {
     signIn();
     const pending: Array<(response: Response) => void> = [];

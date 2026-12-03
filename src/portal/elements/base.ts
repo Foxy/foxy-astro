@@ -15,6 +15,8 @@ export abstract class FoxyElement extends HTMLElement {
   protected signal!: AbortSignal;
 
   #controller: AbortController | null = null;
+  /** Number of renders started, to tell the latest one apart. */
+  #runs = 0;
 
   protected abstract render(): void | Promise<void>;
 
@@ -37,9 +39,7 @@ export abstract class FoxyElement extends HTMLElement {
     for (const name of REFRESH_EVENTS) {
       document.addEventListener(name, refresh, { signal: controller.signal });
     }
-    void this.#run(controller.signal).then(() => {
-      if (!controller.signal.aborted) this.reveal();
-    });
+    void this.#run(controller.signal);
   }
 
   disconnectedCallback(): void {
@@ -62,13 +62,19 @@ export abstract class FoxyElement extends HTMLElement {
     return this.querySelector<T>(`[data-foxy="${name}"]`);
   }
 
-  /** Renders, and logs a failure unless `signal`'s connection has ended. */
+  /**
+   * Renders, and logs a failure unless `signal`'s connection has ended.
+   * Reveals the element only when this is the latest render started, so an
+   * older render cannot uncloak content a newer one has yet to decide on.
+   */
   async #run(signal: AbortSignal): Promise<void> {
+    const id = ++this.#runs;
     try {
       await this.render();
     } catch (error) {
       if (!signal.aborted) console.error(error);
     }
+    if (id === this.#runs && !signal.aborted) this.reveal();
   }
 
   #parseLabels(): Record<string, string> | undefined {
