@@ -129,7 +129,10 @@ export async function nextDateConstraints(
     if (Array.isArray(rule.disallowed_dates)) {
       const dates = (merged.disallowedDates ??= []);
       for (const date of rule.disallowed_dates) {
-        if (typeof date === "string" && !dates.includes(date)) dates.push(date);
+        // An entry that is not text cannot be read, so it is kept as an
+        // empty entry, which `isDateAllowed` treats as blocking every date.
+        const entry = typeof date === "string" ? date : "";
+        if (!dates.includes(entry)) dates.push(entry);
       }
     }
 

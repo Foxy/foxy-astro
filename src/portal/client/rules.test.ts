@@ -4,6 +4,7 @@ import {
   dateBounds,
   isDateAllowed,
   nextDateConstraints,
+  type NextDateConstraints,
 } from "./rules";
 import type { PortalSettings } from "./types";
 
@@ -261,6 +262,26 @@ describe("nextDateConstraints", () => {
       expect(await nextDateConstraints(s, sub)).toEqual({
         disallowedDates: ["2027-01-01"],
       });
+    },
+  );
+
+  it.each([[20300301], [null], [{ date: "2030-03-01" }], [["2030-03-01"]]])(
+    "blocks every date when a disallowed entry is not a string (%j)",
+    async (entry) => {
+      const s = settings({
+        allow_next_date_modification: [
+          rule({ disallowed_dates: ["2027-01-01", entry] }),
+        ],
+      });
+      const constraints = await nextDateConstraints(s, sub);
+      expect(constraints).not.toBe(false);
+      expect(constraints).not.toBe(true);
+      const today = new Date(2027, 0, 7, 9, 30);
+      for (const date of ["2027-01-09", "2030-03-01", "2030-06-01"]) {
+        expect(
+          isDateAllowed(date, constraints as NextDateConstraints, today),
+        ).toBe(false);
+      }
     },
   );
 });
