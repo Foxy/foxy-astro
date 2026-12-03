@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { matchPath, pathForms, validatePattern } from "./match";
+import {
+  baseVariants,
+  matchPath,
+  normaliseBase,
+  pathForms,
+  stripBase,
+  validatePattern,
+} from "./match";
 
 describe("matchPath", () => {
   it("matches a /* prefix itself and anything below it", () => {
@@ -72,6 +79,23 @@ describe("pathForms", () => {
       "/members/",
     ]);
     expect(pathForms("/index.html")).toEqual(["/index.html", "/"]);
+    // Astro's dev router strips again until nothing changes.
+    expect(pathForms("/members.html.html")).toEqual([
+      "/members.html.html",
+      "/members.html",
+      "/members",
+    ]);
+    expect(pathForms("/members%2Ehtml%2Ehtml")).toEqual([
+      "/members.html.html",
+      "/members.html",
+      "/members",
+    ]);
+    expect(pathForms("/members/index.html.html")).toEqual([
+      "/members/index.html.html",
+      "/members/index.html",
+      "/members/",
+    ]);
+    expect(pathForms("/.html.html")).toEqual(["/.html.html", "/.html", "/"]);
     expect(pathForms("/members%2Fgold.html")).toEqual([
       "/members%2Fgold.html",
       "/members%2Fgold",
@@ -142,6 +166,36 @@ describe("pathForms", () => {
     expect(() => pathForms(deep)).toThrow(URIError);
     // Encoded 10 times still decodes.
     expect(pathForms(deep.replace("%25", "%"))).toEqual(["/a"]);
+  });
+});
+
+describe("site base", () => {
+  it("normalises a base", () => {
+    expect(normaliseBase("/")).toBe("");
+    expect(normaliseBase("/shop")).toBe("/shop");
+    expect(normaliseBase("/shop/")).toBe("/shop");
+    for (const base of ["", "shop", "//shop"]) {
+      expect(() => normaliseBase(base), base).toThrow(TypeError);
+    }
+  });
+
+  it("strips the base once, as Astro's router does", () => {
+    expect(stripBase("/shop/members", "/shop")).toBe("/members");
+    expect(stripBase("/shop", "/shop")).toBe("/");
+    expect(stripBase("/shop/", "/shop")).toBe("/");
+    expect(stripBase("/shopping/x", "/shop")).toBe("/shopping/x");
+    expect(stripBase("/members", "/shop")).toBe("/members");
+    expect(stripBase("/shop/members", "")).toBe("/shop/members");
+  });
+
+  it("lists every step of removing the base", () => {
+    expect(baseVariants("/shop/shop/members/x", "/shop")).toEqual([
+      "/shop/shop/members/x",
+      "/shop/members/x",
+      "/members/x",
+    ]);
+    expect(baseVariants("/members/x", "/shop")).toEqual(["/members/x"]);
+    expect(baseVariants("/shop/x", "")).toEqual(["/shop/x"]);
   });
 });
 

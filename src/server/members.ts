@@ -5,7 +5,14 @@ import {
   fetchAs,
   type CustomerApiOptions,
 } from "./customer-api";
-import { matchPath, pathForms, validatePattern } from "./match";
+import {
+  baseVariants,
+  matchPath,
+  normaliseBase,
+  pathForms,
+  stripBase,
+  validatePattern,
+} from "./match";
 
 /**
  * Who may see the pages under `paths`. A rule with no condition only requires
@@ -16,7 +23,13 @@ import { matchPath, pathForms, validatePattern } from "./match";
  * rules for those paths or check the customer inside them.
  */
 export interface MemberRule {
-  /** URL paths such as `/members` (exact) or `/members/*` (that path and everything below it). Case-sensitive. */
+  /**
+   * URL paths such as `/members` (exact) or `/members/*` (that path and
+   * everything below it). Case-sensitive. A rule matches with or without the
+   * site's `base`: with base `/shop`, `/members/*` and `/shop/members/*` are
+   * the same rule, and both cover `/members/x`, `/shop/members/x` and
+   * `/shop/shop/members/x`, which Astro serves as the same page.
+   */
   paths: string[];
   /**
    * `true`: any active subscription. `{ code }`: an active subscription with
@@ -48,6 +61,11 @@ export interface MembersOptions {
    * `/members`, because Astro serves them as that page.
    */
   rules: MemberRule[];
+  /**
+   * The site's `base`, such as `/shop`. Default: Astro's
+   * `import.meta.env.BASE_URL`, or `/` when that is not available.
+   */
+  base?: string;
   /**
    * How long Customer API answers are reused, per session. Default 60. A
    * cancelled subscription or a sign-out elsewhere can take this long to show.
@@ -90,7 +108,10 @@ interface Config {
   api: CustomerApiOptions;
   signInUrl: string;
   deniedUrl: string;
+  /** With every pattern's base removed (see `MemberRule.paths`). */
   rules: MemberRule[];
+  /** As `/shop`, or `""` for the root. */
+  base: string;
 }
 
 /** The parts of Astro's context the members code uses. */
@@ -121,16 +142,18 @@ export function foxyMembers(options: MembersOptions): MiddlewareHandler {
 
     // Rules are checked against every form a router may serve: forms of
     // Astro's decoded `context.url` and of the raw request path, including
-    // the exact path Astro's router matches (see `pathForms`). Each form's
-    // deciding rule is enforced. Paths with dot segments, backslashes or NULs
-    // are refused outright.
+    // the exact path Astro's router matches (see `pathForms`), each also with
+    // the site base removed. Each form's deciding rule is enforced. Paths
+    // with dot segments, backslashes or NULs are refused outright.
     let paths: string[];
     try {
       paths = [
-        ...new Set([
-          ...pathForms(context.url.pathname, { decoded: true }),
-          ...pathForms(new URL(context.request.url).pathname),
-        ]),
+        ...new Set(
+          [
+            ...pathForms(context.url.pathname, { decoded: true }),
+            ...pathForms(new URL(context.request.url).pathname),
+          ].flatMap((form) => baseVariants(form, config.base)),
+        ),
       ];
     } catch {
       return new Response("Bad Request", {
@@ -274,24 +297,52 @@ function resolveOptions(options: MembersOptions): Config {
     rule.paths.forEach(validatePattern);
     validateConditions(rule);
   }
-  return {
-    api: apiOptions(options),
-    signInUrl,
-    deniedUrl,
-    // A copy, so later changes to the caller's objects cannot loosen a rule.
-    rules: structuredClone(options.rules),
-  };
+  const base = normaliseBase(options.base ?? siteBase());
+  // A copy, so later changes to the caller's objects cannot loosen a rule.
+  const rules = structuredClone(options.rules).map((rule) => ({
+    ...rule,
+    paths: rule.paths.map((pattern) => stripBase(pattern, base)),
+  }));
+  return { api: apiOptions(options), signInUrl, deniedUrl, rules, base };
 }
 
-/** Accepts a site path (`/sign-in`) or an absolute http(s) URL, without a fragment. */
+/** Astro's `base` as the build sees it, or `/` outside Vite. */
+function siteBase(): string {
+  const env = (import.meta as { env?: { BASE_URL?: unknown } }).env;
+  return typeof env?.BASE_URL === "string" && env.BASE_URL !== ""
+    ? env.BASE_URL
+    : "/";
+}
+
+/**
+ * Accepts a site path (`/sign-in`) or an absolute http(s) URL, without a
+ * fragment, whose path decodes cleanly: an exemption that could not be
+ * computed would make the page redirect to itself.
+ */
 function validateUrl(name: string, value: unknown): string {
   if (typeof value === "string" && !value.includes("#")) {
-    if (/^\/(?![/\\])/.test(value)) return value;
+    let url: URL | null = null;
     try {
-      const url = new URL(value);
-      if (url.protocol === "https:" || url.protocol === "http:") return value;
+      if (/^\/(?![/\\])/.test(value)) {
+        url = new URL(value, "https://site.invalid");
+      } else {
+        const absolute = new URL(value);
+        if (absolute.protocol === "https:" || absolute.protocol === "http:") {
+          url = absolute;
+        }
+      }
     } catch {
       // Not a URL; rejected below.
+    }
+    if (url) {
+      try {
+        pathForms(url.pathname);
+      } catch {
+        throw new TypeError(
+          `Foxy members: "${name}" has a path that does not decode cleanly (a malformed %-escape, a dot segment, a backslash or a NUL): ${JSON.stringify(value)}.`,
+        );
+      }
+      return value;
     }
   }
   throw new TypeError(
@@ -335,15 +386,18 @@ function withoutTrailingSlash(path: string): string {
   return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
 }
 
-/** Path of a sign-in or denied URL on this site, or null when it points elsewhere. */
-function sitePath(target: string, url: URL): string | null {
-  try {
-    const resolved = new URL(target, url);
-    if (resolved.origin !== url.origin) return null;
-    return withoutTrailingSlash(pathForms(resolved.pathname)[0]);
-  } catch {
-    return null;
-  }
+/**
+ * Every form of a sign-in or denied URL's path on this site (see
+ * `pathForms`, with and without the base, without a trailing slash), or
+ * none when it points elsewhere. Its path was checked when the options were
+ * resolved, so it decodes.
+ */
+function sitePaths(target: string, url: URL, base: string): string[] {
+  const resolved = new URL(target, url);
+  if (resolved.origin !== url.origin) return [];
+  return pathForms(resolved.pathname)
+    .flatMap((form) => baseVariants(form, base))
+    .map(withoutTrailingSlash);
 }
 
 /**
@@ -354,9 +408,9 @@ function findRules(config: Config, paths: string[], url: URL): MemberRule[] {
   // The sign-in and denied pages are never gated, so a rule cannot loop. The
   // request is exempt only if every form is one of those pages; otherwise
   // every form's rule applies.
-  const exempt = [config.signInUrl, config.deniedUrl]
-    .map((target) => sitePath(target, url))
-    .filter((path) => path !== null);
+  const exempt = [config.signInUrl, config.deniedUrl].flatMap((target) =>
+    sitePaths(target, url, config.base),
+  );
   if (paths.every((path) => exempt.includes(withoutTrailingSlash(path)))) {
     return [];
   }

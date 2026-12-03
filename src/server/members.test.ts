@@ -841,6 +841,185 @@ describe("foxyMembers", () => {
     });
   });
 
+  describe("sign-in and denied pages configured with .html", () => {
+    const everything: MemberRule[] = [{ paths: ["/*"] }];
+
+    it.each([
+      ["/sign-in.html", "/sign-in.html"],
+      ["/sign-in/index.html", "/sign-in/index.html"],
+      ["/sign-in/index.html", "/sign-in/"],
+      ["/sign-in/index.html", "/sign-in"],
+    ])(
+      "lets signInUrl %s through when requested as %s",
+      async (signInUrl, path) => {
+        const { next } = await run(everything, context(path), page(), {
+          signInUrl,
+        });
+        expect(next).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it("lets a sign-in page under a protected prefix through", async () => {
+      const { next } = await run(
+        [{ paths: ["/account/*"] }],
+        context("/account/sign-in.html"),
+        page(),
+        { signInUrl: "/account/sign-in.html" },
+      );
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it("lets deniedUrl /upgrade/index.html through", async () => {
+      for (const path of ["/upgrade/index.html", "/upgrade/", "/upgrade"]) {
+        const { next } = await run(everything, context(path), page(), {
+          deniedUrl: "/upgrade/index.html",
+        });
+        expect(next, path).toHaveBeenCalledTimes(1);
+      }
+    });
+
+    it("still gates other pages", async () => {
+      const { response } = await run(everything, context("/other"), page(), {
+        signInUrl: "/sign-in.html",
+      });
+      expect(response.headers.get("Location")).toBe(
+        "/sign-in.html?redirect=%2Fother",
+      );
+    });
+  });
+
+  describe("repeated .html suffixes, which Astro's dev router strips one by one", () => {
+    it.each([
+      "/members.html.html",
+      "/members%2Ehtml%2Ehtml",
+      "/members/index.html.html",
+      "/members.html.html.html",
+    ])("protects %s under an exact /members rule", async (path) => {
+      const { response, next } = await run(
+        [{ paths: ["/members"] }],
+        context(path),
+      );
+      expect(response.status).toBe(302);
+      expect(response.headers.get("Location")).toMatch(/^\/sign-in\?redirect=/);
+      expect(next).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("site base", () => {
+    const shop = { base: "/shop", signInUrl: "/shop/sign-in" };
+
+    it.each([["/members/*"], ["/shop/members/*"]])(
+      "a rule written as %s gates the page with, without and with a doubled base",
+      async (pattern) => {
+        for (const path of [
+          "/shop/members/x",
+          "/members/x",
+          "/shop/shop/members/x",
+          "/shop/members",
+          "/members",
+        ]) {
+          const { response, next } = await run(
+            [{ paths: [pattern] }],
+            context(path),
+            page(),
+            shop,
+          );
+          expect(response.status, path).toBe(302);
+          expect(next, path).not.toHaveBeenCalled();
+        }
+      },
+    );
+
+    it("redirects to signInUrl as configured with the real path", async () => {
+      const { response } = await run(
+        [{ paths: ["/members/*"] }],
+        context("/shop/shop/members/x?a=1"),
+        page(),
+        shop,
+      );
+      expect(response.headers.get("Location")).toBe(
+        "/shop/sign-in?redirect=%2Fshop%2Fshop%2Fmembers%2Fx%3Fa%3D1",
+      );
+    });
+
+    it("does not gate other pages", async () => {
+      const { next } = await run(
+        [{ paths: ["/members/*"] }],
+        context("/shop/about"),
+        page(),
+        shop,
+      );
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it("exempts the sign-in page with or without the base", async () => {
+      for (const path of ["/shop/sign-in", "/sign-in"]) {
+        const { next } = await run(
+          [{ paths: ["/*"] }],
+          context(path),
+          page(),
+          shop,
+        );
+        expect(next, path).toHaveBeenCalledTimes(1);
+      }
+      // A doubled base is not the configured page; it redirects there once.
+      const doubled = await run(
+        [{ paths: ["/*"] }],
+        context("/shop/shop/sign-in"),
+        page(),
+        shop,
+      );
+      expect(doubled.response.headers.get("Location")).toBe(
+        "/shop/sign-in?redirect=%2Fshop%2Fshop%2Fsign-in",
+      );
+      const { response } = await run(
+        [{ paths: ["/*"] }],
+        context("/shop/other"),
+        page(),
+        shop,
+      );
+      expect(response.headers.get("Location")).toBe(
+        "/shop/sign-in?redirect=%2Fshop%2Fother",
+      );
+    });
+
+    it("accepts a base with a trailing slash, as BASE_URL may have", async () => {
+      const { response } = await run(
+        [{ paths: ["/shop/members/*"] }],
+        context("/members/x"),
+        page(),
+        { ...shop, base: "/shop/" },
+      );
+      expect(response.status).toBe(302);
+    });
+
+    it("changes nothing with base /", async () => {
+      const gated = await run(
+        [{ paths: ["/members/*"] }],
+        context("/members/x"),
+        page(),
+        { base: "/" },
+      );
+      expect(gated.response.status).toBe(302);
+      const other = await run(
+        [{ paths: ["/members/*"] }],
+        context("/shop/members/x"),
+        page(),
+        { base: "/" },
+      );
+      expect(other.next).toHaveBeenCalledTimes(1);
+    });
+
+    it("defaults to Astro's BASE_URL", async () => {
+      expect(import.meta.env.BASE_URL).toBe("/");
+      const { next } = await run(
+        [{ paths: ["/members/*"] }],
+        context("/shop/members/x"),
+      );
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("requests that read as two paths", () => {
     // Two disjoint rules with different conditions. In each case one form of
     // the path selects one rule and the other form selects the other.
@@ -998,6 +1177,14 @@ describe("foxyMembers", () => {
       ["a relative sign-in URL", { signInUrl: "sign-in" }],
       ["a protocol-relative sign-in URL", { signInUrl: "//evil.example" }],
       ["a non-http denied URL", { deniedUrl: "javascript:alert(1)" }],
+      ["a sign-in URL with a malformed escape", { signInUrl: "/sign-in%zz" }],
+      [
+        "an absolute denied URL with a malformed escape",
+        { deniedUrl: "https://site.example/up%E0grade" },
+      ],
+      ["a sign-in URL with an encoded backslash", { signInUrl: "/a%5Cb" }],
+      ["a base without a leading slash", { base: "shop" }],
+      ["a protocol-relative base", { base: "//shop" }],
       ["a negative cacheSeconds", { cacheSeconds: -1 }],
       ["a bad pattern", { rules: [{ paths: ["/a/*/b"] }] }],
       ["a rule without paths", { rules: [{ paths: [] }] }],

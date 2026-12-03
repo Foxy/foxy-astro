@@ -53,8 +53,10 @@ export function validatePattern(pattern: string): void {
  *   collapsed. This is the path Astro's router matches.
  * - the fully decoded form: the same with `decodeURIComponent`, so `%2F`
  *   becomes a slash.
- * - each of those without a trailing `/index.html` or `.html`, because
- *   Astro serves `/members.html` and `/members/index.html` as `/members`.
+ * - each of those with trailing `/index.html` and `.html` stripped, step by
+ *   step until nothing changes, keeping every step: Astro serves
+ *   `/members.html`, `/members/index.html` and, in dev, even
+ *   `/members.html.html` as `/members`.
  *
  * With `decoded: true` (for a path Astro has already decoded, such as
  * `context.url.pathname`), an escape that does not decode is kept as
@@ -76,8 +78,7 @@ export function pathForms(
   const forms = new Set<string>();
   for (const decoder of [decodeURI, decodeURIComponent]) {
     const form = normalise(decodeRepeatedly(pathname, decoder, lenient));
-    forms.add(form);
-    forms.add(withoutHtmlSuffix(form));
+    for (const variant of htmlVariants(form)) forms.add(variant);
   }
   return [...forms];
 }
@@ -87,11 +88,60 @@ function normalise(path: string): string {
   return collapsed.startsWith("/") ? collapsed : "/" + collapsed;
 }
 
-/** `/a/index.html` → `/a/`, `/a.html` → `/a`, as Astro's router does. */
-function withoutHtmlSuffix(path: string): string {
-  if (path.endsWith("/index.html")) return path.slice(0, -"index.html".length);
-  if (path.endsWith(".html")) return path.slice(0, -".html".length) || "/";
+/**
+ * `path` and each step of stripping `/index.html` (to `/`) and `.html`, until
+ * nothing changes. Astro's dev router retries its match the same way
+ * (`/a/index.html.html` → `/a/index.html` → `/a/`).
+ */
+function htmlVariants(path: string): string[] {
+  const variants = [path];
+  let current = path;
+  for (;;) {
+    const next =
+      current.replace(/\/index\.html$/, "/").replace(/\.html$/, "") || "/";
+    if (next === current) return variants;
+    variants.push(next);
+    current = next;
+  }
+}
+
+/** A site base as `/shop` (no trailing slash), or `""` for the root. */
+export function normaliseBase(base: string): string {
+  if (
+    typeof base !== "string" ||
+    !base.startsWith("/") ||
+    base.startsWith("//")
+  ) {
+    throw new TypeError(
+      `Foxy members: "base" must be a path such as "/" or "/shop", got ${JSON.stringify(base)}.`,
+    );
+  }
+  return base.replace(/\/+$/, "");
+}
+
+/** `path` with the site base removed once, as Astro's router does; unchanged when it does not start with the base. */
+export function stripBase(path: string, base: string): string {
+  if (base === "") return path;
+  if (path === base || path === base + "/") return "/";
+  if (path.startsWith(base + "/")) return path.slice(base.length);
   return path;
+}
+
+/**
+ * `path` and each step of removing the site base until it no longer applies.
+ * Astro removes the base before routing and again inside its router, and
+ * also routes a path without the base, so `/shop/shop/a`, `/shop/a` and `/a`
+ * can all be served as the page `/a`.
+ */
+export function baseVariants(path: string, base: string): string[] {
+  const variants = [path];
+  let current = path;
+  for (;;) {
+    const next = stripBase(current, base);
+    if (next === current) return variants;
+    variants.push(next);
+    current = next;
+  }
 }
 
 /** Throws a `URIError` if `stage` has a dot segment, a backslash or a NUL. */
