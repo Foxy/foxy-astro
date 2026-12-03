@@ -1,0 +1,602 @@
+// @vitest-environment happy-dom-ssr
+import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { getClient } from "../client/client";
+import { writeSession } from "../client/cookies";
+import CustomerProfile from "../components/CustomerProfile.astro";
+import { defaultLabels as L } from "../labels";
+import "./profile";
+
+const NOW = new Date("2030-01-01T00:00:00.000Z");
+
+let container: AstroContainer;
+let baseCount = 0;
+let base: string;
+let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
+/** The customer the fake API holds; PATCH merges into it. */
+let customer: Record<string, unknown>;
+
+function json(body: unknown, status = 200, headers: HeadersInit = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", ...headers },
+  });
+}
+
+function apiError(status: number, message = "Nope") {
+  return json({ _embedded: { "fx:errors": [{ message }] } }, status);
+}
+
+/** Requests by method and path below the Customer API base. */
+function requests() {
+  return fetchMock.mock.calls.map(([url, init]) => ({
+    method: init?.method ?? "GET",
+    path: new URL(String(url)).pathname.replace("/s/customer", ""),
+    body: init?.body ? JSON.parse(String(init.body)) : undefined,
+  }));
+}
+
+function writes() {
+  return requests().filter((request) => request.method !== "GET");
+}
+
+function signedInSession() {
+  writeSession(
+    { sessionToken: "t", jwt: "j", start: NOW.toISOString(), expiresIn: 3600 },
+    document,
+    NOW,
+  );
+}
+
+function wipeCookies() {
+  for (const pair of document.cookie.split(";")) {
+    const name = pair.split("=")[0].trim();
+    if (name) {
+      document.cookie = `${name}=; Path=/; Max-Age=0`;
+      document.cookie = `${name}=; Path=/; Max-Age=0; Domain=shop.example.com`;
+    }
+  }
+  vi.advanceTimersByTime(5);
+}
+
+async function rendered(props: Record<string, unknown> = {}) {
+  const html = await container.renderToString(CustomerProfile, {
+    props: { store: "shop.example.com", ...props },
+  });
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  for (const script of template.content.querySelectorAll("script")) {
+    script.remove();
+  }
+  const element = template.content.querySelector("foxy-astro-profile");
+  if (!element) throw new Error("No foxy-astro-profile in the markup.");
+  return element;
+}
+
+async function mount(props: Record<string, unknown> = {}) {
+  const element = document.importNode(
+    await rendered(props),
+    true,
+  ) as HTMLElement;
+  element.setAttribute("base", base);
+  document.body.append(element);
+  return element;
+}
+
+const $ = <T extends Element = HTMLInputElement>(
+  element: Element,
+  name: string,
+) => element.querySelector<T>(`[data-foxy="${name}"]`)!;
+
+function form(element: Element, name: string) {
+  return element.querySelector<HTMLFormElement>(`[data-foxy-form="${name}"]`)!;
+}
+
+function submit(element: Element, name: string) {
+  form(element, name).dispatchEvent(
+    new Event("submit", { bubbles: true, cancelable: true }),
+  );
+}
+
+function live(element: Element) {
+  return element.querySelector("[data-foxy-live]")!.textContent;
+}
+
+function errorOf(element: Element, name: string) {
+  return $<HTMLElement>(element, `${name}-error`);
+}
+
+async function revealed(element: Element) {
+  await vi.waitFor(() =>
+    expect(element.hasAttribute("data-foxy-cloak")).toBe(false),
+  );
+}
+
+/** Mounts the element signed in and waits until the customer is filled in. */
+async function mountSignedIn(props: Record<string, unknown> = {}) {
+  signedInSession();
+  const element = await mount(props);
+  await revealed(element);
+  await vi.waitFor(() => expect($(element, "email").value).not.toBe(""));
+  return element;
+}
+
+function fillPasswords(
+  element: Element,
+  current = "old-password",
+  next = "new-password-1",
+  confirm = next,
+) {
+  $(element, "current-password").value = current;
+  $(element, "new-password").value = next;
+  $(element, "confirm-password").value = confirm;
+}
+
+function passwordInputs(element: Element) {
+  return ["current-password", "new-password", "confirm-password"].map((name) =>
+    $(element, name),
+  );
+}
+
+beforeAll(async () => {
+  container = await AstroContainer.create();
+});
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  base = `https://profile-${++baseCount}.example.com/s/customer`;
+  customer = {
+    id: 1,
+    first_name: "Ada",
+    last_name: "Lovelace",
+    email: "ada@example.com",
+  };
+  fetchMock = vi.fn<typeof fetch>(async (_url, init) => {
+    if (init?.method === "PATCH") {
+      Object.assign(customer, JSON.parse(String(init.body)));
+      delete customer.password;
+      delete customer.password_old;
+    }
+    return json(customer);
+  });
+  getClient({ base, fetch: fetchMock });
+});
+
+afterEach(() => {
+  document.body.replaceChildren();
+  wipeCookies();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("CustomerProfile markup", () => {
+  it("renders cloaked and hidden, with the tag, base and labels", async () => {
+    const element = await rendered({ labels: { saveProfile: "Save" } });
+    expect(element.tagName.toLowerCase()).toBe("foxy-astro-profile");
+    expect(element.hasAttribute("data-foxy-cloak")).toBe(true);
+    expect(element.hasAttribute("hidden")).toBe(true);
+    expect(element.getAttribute("base")).toBe(
+      "https://shop.example.com/s/customer",
+    );
+    expect(JSON.parse(element.getAttribute("labels")!)).toEqual({
+      saveProfile: "Save",
+    });
+    expect(
+      form(element, "profile").querySelector("button")!.textContent?.trim(),
+    ).toBe("Save");
+  });
+
+  it("gives each input its autocomplete, type and maxlength", async () => {
+    const element = await rendered();
+    const expected: Array<[string, string, string, string]> = [
+      ["first-name", "text", "given-name", "50"],
+      ["last-name", "text", "family-name", "50"],
+      ["email", "email", "email", "100"],
+      ["profile-password", "password", "current-password", "50"],
+      ["current-password", "password", "current-password", "50"],
+      ["new-password", "password", "new-password", "50"],
+      ["confirm-password", "password", "new-password", "50"],
+    ];
+    for (const [name, type, autocomplete, maxlength] of expected) {
+      const input = $(element, name);
+      expect(input.getAttribute("type")).toBe(type);
+      expect(input.getAttribute("autocomplete")).toBe(autocomplete);
+      expect(input.getAttribute("maxlength")).toBe(maxlength);
+    }
+    for (const name of ["profile", "password"]) {
+      expect(form(element, name).getAttribute("method")).toBe("post");
+    }
+  });
+
+  it("wires every label to an input, with ids unique across two profiles", async () => {
+    const ids = new Set<string>();
+    for (const element of [await rendered(), await rendered()]) {
+      const labels = element.querySelectorAll("label");
+      expect(labels.length).toBe(7);
+      for (const label of labels) {
+        expect(element.querySelector(`#${label.htmlFor}`)?.tagName).toBe(
+          "INPUT",
+        );
+      }
+      for (const node of element.querySelectorAll("[id]")) {
+        expect(ids.has(node.id)).toBe(false);
+        ids.add(node.id);
+      }
+    }
+  });
+});
+
+describe("foxy-astro-profile: showing the customer", () => {
+  it("fills the fields and the summary from the fetched customer", async () => {
+    const element = await mountSignedIn();
+    expect($(element, "first-name").value).toBe("Ada");
+    expect($(element, "last-name").value).toBe("Lovelace");
+    expect($(element, "email").value).toBe("ada@example.com");
+    expect($(element, "summary-name").textContent).toBe("Ada Lovelace");
+    expect($(element, "summary-email").textContent).toBe("ada@example.com");
+    expect(element.hidden).toBe(false);
+    expect(requests()).toEqual([{ method: "GET", path: "/", body: undefined }]);
+  });
+
+  it("shows empty names as empty fields", async () => {
+    customer.first_name = null;
+    customer.last_name = null;
+    const element = await mountSignedIn();
+    expect($(element, "first-name").value).toBe("");
+    expect($(element, "last-name").value).toBe("");
+    expect($(element, "summary-name").textContent).toBe("");
+  });
+
+  it("renders nothing and stays hidden when signed out", async () => {
+    const element = await mount();
+    await revealed(element);
+    expect(element.hidden).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect($(element, "email").value).toBe("");
+    expect($(element, "summary-email").textContent).toBe("");
+  });
+
+  it("hides again and empties the fields on sign-out", async () => {
+    const element = await mountSignedIn();
+    wipeCookies();
+    document.dispatchEvent(new Event("foxy:signout"));
+    await vi.waitFor(() => expect(element.hidden).toBe(true));
+    expect($(element, "email").value).toBe("");
+    expect($(element, "first-name").value).toBe("");
+  });
+
+  it("hides when the session is rejected with a 401", async () => {
+    fetchMock.mockImplementation(async () => apiError(401));
+    signedInSession();
+    const element = await mount();
+    await revealed(element);
+    expect(element.hidden).toBe(true);
+  });
+
+  it("tells the customer when the customer cannot be loaded", async () => {
+    fetchMock.mockImplementation(async () => apiError(500));
+    signedInSession();
+    const element = await mount();
+    await revealed(element);
+    expect(element.hidden).toBe(false);
+    expect(live(element)).toBe(L.serverError);
+    expect($(element, "content").hidden).toBe(true);
+  });
+
+  it("is safe to connect twice and aborts its GET on disconnect", async () => {
+    let seen: AbortSignal | undefined;
+    fetchMock.mockImplementation(
+      (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          seen = init?.signal ?? undefined;
+          seen?.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          );
+        }),
+    );
+    signedInSession();
+    const element = await mount();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    (element as unknown as { connectedCallback(): void }).connectedCallback();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    element.remove();
+    expect(seen?.aborted).toBe(true);
+  });
+});
+
+describe("foxy-astro-profile: saving the profile", () => {
+  it("sends only the changed keys", async () => {
+    const element = await mountSignedIn();
+    $(element, "first-name").value = "Augusta";
+    submit(element, "profile");
+
+    await vi.waitFor(() => expect(live(element)).toBe(L.profileSaved));
+    expect(writes()).toEqual([
+      { method: "PATCH", path: "/", body: { first_name: "Augusta" } },
+    ]);
+  });
+
+  it("re-fetches fresh and shows the saved values", async () => {
+    const element = await mountSignedIn();
+    $(element, "last-name").value = "King";
+    submit(element, "profile");
+
+    await vi.waitFor(() => expect(live(element)).toBe(L.profileSaved));
+    expect(requests().map((r) => `${r.method} ${r.path}`)).toEqual([
+      "GET /",
+      "PATCH /",
+      "GET /",
+    ]);
+    expect($(element, "summary-name").textContent).toBe("Ada King");
+    expect($(element, "last-name").value).toBe("King");
+  });
+
+  it("sends nothing and says so when nothing changed", async () => {
+    const element = await mountSignedIn();
+    submit(element, "profile");
+    await vi.waitFor(() => expect(live(element)).toBe(L.nothingToSave));
+    expect(writes()).toEqual([]);
+  });
+
+  it("sends an unchanged email with no password, as nothing", async () => {
+    const element = await mountSignedIn();
+    $(element, "email").value = "  ada@example.com ";
+    submit(element, "profile");
+    await vi.waitFor(() => expect(live(element)).toBe(L.nothingToSave));
+    expect(writes()).toEqual([]);
+  });
+
+  it("asks for the current password when the email changes, and sends nothing", async () => {
+    const element = await mountSignedIn();
+    $(element, "email").value = "new@example.com";
+    submit(element, "profile");
+
+    await vi.waitFor(() =>
+      expect(errorOf(element, "profile-password").textContent).toBe(
+        L.currentPasswordRequired,
+      ),
+    );
+    expect(errorOf(element, "profile-password").hidden).toBe(false);
+    expect(live(element)).toBe(L.currentPasswordRequired);
+    expect(writes()).toEqual([]);
+  });
+
+  it("sends the email with password_old, then clears the password", async () => {
+    const element = await mountSignedIn();
+    $(element, "email").value = "new@example.com";
+    $(element, "profile-password").value = "old-password";
+    submit(element, "profile");
+
+    await vi.waitFor(() => expect(live(element)).toBe(L.profileSaved));
+    expect(writes()).toEqual([
+      {
+        method: "PATCH",
+        path: "/",
+        body: { email: "new@example.com", password_old: "old-password" },
+      },
+    ]);
+    expect($(element, "profile-password").value).toBe("");
+    expect($(element, "summary-email").textContent).toBe("new@example.com");
+  });
+
+  it("does not send the password when only the name changes", async () => {
+    const element = await mountSignedIn();
+    $(element, "first-name").value = "Augusta";
+    $(element, "profile-password").value = "old-password";
+    submit(element, "profile");
+    await vi.waitFor(() => expect(live(element)).toBe(L.profileSaved));
+    expect(writes()[0].body).toEqual({ first_name: "Augusta" });
+    expect($(element, "profile-password").value).toBe("");
+  });
+
+  it("shows currentPasswordWrong on a 403 and clears the password", async () => {
+    const element = await mountSignedIn();
+    fetchMock.mockImplementation(async () => apiError(403));
+    $(element, "email").value = "new@example.com";
+    $(element, "profile-password").value = "wrong";
+    submit(element, "profile");
+
+    await vi.waitFor(() =>
+      expect(errorOf(element, "profile-password").textContent).toBe(
+        L.currentPasswordWrong,
+      ),
+    );
+    expect($(element, "profile-password").value).toBe("");
+    expect($(element, "email").value).toBe("new@example.com");
+    expect($(element, "profile-password").getAttribute("aria-invalid")).toBe(
+      "true",
+    );
+  });
+
+  it("rejects empty and too long values before sending", async () => {
+    const element = await mountSignedIn();
+    $(element, "email").value = "";
+    $(element, "first-name").value = "x".repeat(51);
+    submit(element, "profile");
+    expect(errorOf(element, "email").textContent).toBe(L.emailRequired);
+    expect(errorOf(element, "first-name").textContent).toBe(L.nameTooLong);
+    expect(writes()).toEqual([]);
+
+    $(element, "first-name").value = "Ada";
+    $(element, "email").value = `${"x".repeat(100)}@example.com`;
+    submit(element, "profile");
+    expect(errorOf(element, "email").textContent).toBe(L.emailTooLong);
+    expect(errorOf(element, "first-name").hidden).toBe(true);
+    expect(writes()).toEqual([]);
+  });
+
+  it.each([
+    [429, L.tooManyAttempts],
+    [500, L.serverError],
+  ])("shows the right message for HTTP %i", async (status, message) => {
+    const element = await mountSignedIn();
+    fetchMock.mockImplementation(async () => apiError(status));
+    $(element, "first-name").value = "Augusta";
+    submit(element, "profile");
+    await vi.waitFor(() => expect(live(element)).toBe(message));
+  });
+
+  it("shows the too-many-attempts message for a Retry-After answer", async () => {
+    const element = await mountSignedIn();
+    fetchMock.mockImplementation(async () =>
+      json({}, 503, { "Retry-After": "30" }),
+    );
+    $(element, "first-name").value = "Augusta";
+    submit(element, "profile");
+    await vi.waitFor(() => expect(live(element)).toBe(L.tooManyAttempts));
+  });
+
+  it("sends one request when submitted twice while pending, and disables the buttons", async () => {
+    const element = await mountSignedIn();
+    let finish!: () => void;
+    fetchMock.mockImplementation((_url, init) =>
+      init?.method === "PATCH"
+        ? new Promise<Response>((resolve) => {
+            finish = () => resolve(json(customer));
+          })
+        : Promise.resolve(json(customer)),
+    );
+    $(element, "first-name").value = "Augusta";
+    submit(element, "profile");
+    submit(element, "profile");
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    for (const button of element.querySelectorAll("button")) {
+      expect(button.disabled).toBe(true);
+    }
+    finish();
+    await vi.waitFor(() => expect(live(element)).toBe(L.profileSaved));
+    expect(writes()).toHaveLength(1);
+    for (const button of element.querySelectorAll("button")) {
+      expect(button.disabled).toBe(false);
+    }
+  });
+
+  it("does not fill in the form from a response that arrives after disconnect", async () => {
+    const element = await mountSignedIn();
+    let finish!: () => void;
+    fetchMock.mockImplementation((_url, init) =>
+      init?.method === "PATCH"
+        ? new Promise<Response>((resolve) => {
+            finish = () => resolve(json({ ...customer, first_name: "Late" }));
+          })
+        : Promise.resolve(json({ ...customer, first_name: "Late" })),
+    );
+    $(element, "first-name").value = "Augusta";
+    submit(element, "profile");
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    element.remove();
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(live(element)).toBe("");
+    expect($(element, "first-name").value).toBe("Augusta");
+  });
+});
+
+describe("foxy-astro-profile: changing the password", () => {
+  it("sends password and password_old, clears all three inputs and announces success", async () => {
+    const element = await mountSignedIn();
+    fillPasswords(element);
+    submit(element, "password");
+
+    await vi.waitFor(() => expect(live(element)).toBe(L.passwordChanged));
+    expect(writes()).toEqual([
+      {
+        method: "PATCH",
+        path: "/",
+        body: { password: "new-password-1", password_old: "old-password" },
+      },
+    ]);
+    for (const input of passwordInputs(element)) expect(input.value).toBe("");
+  });
+
+  it("shows currentPasswordWrong on the current-password field for a 403, and clears the inputs", async () => {
+    const element = await mountSignedIn();
+    fetchMock.mockImplementation(async () => apiError(403));
+    fillPasswords(element);
+    submit(element, "password");
+
+    await vi.waitFor(() =>
+      expect(errorOf(element, "current-password").textContent).toBe(
+        L.currentPasswordWrong,
+      ),
+    );
+    expect(errorOf(element, "current-password").hidden).toBe(false);
+    expect(live(element)).toBe(L.currentPasswordWrong);
+    for (const input of passwordInputs(element)) expect(input.value).toBe("");
+  });
+
+  it("shows tooManyAttempts for a 429", async () => {
+    const element = await mountSignedIn();
+    fetchMock.mockImplementation(async () => apiError(429));
+    fillPasswords(element);
+    submit(element, "password");
+    await vi.waitFor(() => expect(live(element)).toBe(L.tooManyAttempts));
+    for (const input of passwordInputs(element)) expect(input.value).toBe("");
+  });
+
+  it("shows the server-error message, which asks to wait after several tries", async () => {
+    const element = await mountSignedIn();
+    fetchMock.mockImplementation(async () => apiError(500));
+    fillPasswords(element);
+    submit(element, "password");
+    await vi.waitFor(() => expect(live(element)).toBe(L.serverError));
+  });
+
+  it("checks the fields before sending", async () => {
+    const element = await mountSignedIn();
+    submit(element, "password");
+    expect(errorOf(element, "current-password").textContent).toBe(
+      L.currentPasswordRequired,
+    );
+    expect(errorOf(element, "new-password").textContent).toBe(
+      L.passwordRequired,
+    );
+    expect(writes()).toEqual([]);
+
+    fillPasswords(element, "old-password", "x".repeat(51), "x".repeat(51));
+    submit(element, "password");
+    expect(errorOf(element, "new-password").textContent).toBe(
+      L.passwordTooLong,
+    );
+    expect(writes()).toEqual([]);
+  });
+
+  it("rejects a confirmation that differs, clearing the new passwords", async () => {
+    const element = await mountSignedIn();
+    fillPasswords(element, "old-password", "new-password-1", "other-one");
+    submit(element, "password");
+    expect(errorOf(element, "confirm-password").textContent).toBe(
+      L.passwordMismatch,
+    );
+    expect($(element, "new-password").value).toBe("");
+    expect($(element, "confirm-password").value).toBe("");
+    expect(writes()).toEqual([]);
+  });
+
+  it("never puts a password in the page's text or attributes", async () => {
+    const element = await mountSignedIn();
+    fillPasswords(element);
+    submit(element, "password");
+    await vi.waitFor(() => expect(live(element)).toBe(L.passwordChanged));
+    expect(element.outerHTML).not.toContain("new-password-1");
+    expect(element.outerHTML).not.toContain("old-password");
+  });
+
+  it("uses label overrides", async () => {
+    const element = await mountSignedIn({
+      labels: { passwordChanged: "Done!" },
+    });
+    fillPasswords(element);
+    submit(element, "password");
+    await vi.waitFor(() => expect(live(element)).toBe("Done!"));
+  });
+});

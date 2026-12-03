@@ -32,7 +32,23 @@ export const defaultLabels: Record<string, string> = {
   resetRejected:
     "Your new password could not be saved. Sign in again with the temporary password from your email, then choose a new password.",
 
+  // Profile
+  profileTitle: "Your profile",
+  firstName: "First name",
+  lastName: "Last name",
+  saveProfile: "Save changes",
+  profileSaved: "Your changes have been saved.",
+  nothingToSave: "There is nothing to change.",
+  emailChangeHint: "To change your email, also enter your current password.",
+  currentPassword: "Current password",
+  changePasswordTitle: "Change password",
+  changePassword: "Change password",
+
   // Field rules
+  nameTooLong: "Use at most 50 characters.",
+  emailTooLong: "Use at most 100 characters.",
+  currentPasswordRequired: "Enter your current password.",
+  currentPasswordWrong: "The current password is incorrect.",
   emailRequired: "Enter your email address.",
   emailInvalid: "Enter a valid email address.",
   passwordRequired: "Enter a password.",
