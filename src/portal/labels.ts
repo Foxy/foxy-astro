@@ -48,6 +48,13 @@ export const defaultLabels: Record<string, string> = {
   changePasswordTitle: "Change password",
   changePassword: "Change password",
 
+  // Order history
+  ordersTitle: "Your orders",
+  noOrders: "You have no orders yet.",
+  loadMore: "Load more",
+  ordersLoadFailed: "Your orders could not be loaded. Try again.",
+  viewReceipt: "View receipt",
+
   // Field rules
   nameTooLong: "Use at most 50 characters.",
   emailTooLong: "Use at most 100 characters.",

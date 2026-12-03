@@ -1,0 +1,65 @@
+---
+import { baseFor } from "../client/client";
+import { mergeLabels } from "../labels";
+
+interface Props {
+  /** Orders to load per request. Defaults to 10. */
+  pageSize?: number;
+  /** Store domain such as `shop.example.com`. Defaults to `PUBLIC_FOXY_STORE_DOMAIN`. */
+  store?: string;
+  storage?: "cookie" | "local";
+  labels?: Record<string, string>;
+  class?: string;
+}
+
+const { pageSize = 10, store, storage, labels, class: className } = Astro.props;
+
+const domain = store ?? import.meta.env.PUBLIC_FOXY_STORE_DOMAIN;
+if (!domain) {
+  throw new Error(
+    '<OrderHistory> needs a store domain: pass the "store" prop or set PUBLIC_FOXY_STORE_DOMAIN.',
+  );
+}
+
+const l = mergeLabels(labels);
+---
+
+<foxy-astro-orders
+  class:list={["foxy-orders", className]}
+  base={baseFor(domain)}
+  storage={storage}
+  labels={labels ? JSON.stringify(labels) : undefined}
+  page-size={String(pageSize)}
+  data-foxy-cloak
+  hidden
+>
+  <h2 class="foxy-title">{l.ordersTitle}</h2>
+  <p class="foxy-message" data-foxy-live role="status" aria-live="polite"></p>
+  <p class="foxy-empty" data-foxy="empty" hidden>
+    {l.noOrders}
+  </p>
+  <ul class="foxy-orders-list" data-foxy="rows"></ul>
+  <button type="button" class="foxy-button" data-foxy="more" hidden>
+    {l.loadMore}
+  </button>
+
+  {/* A row template passed in the "row" slot comes first, so it wins. */}
+  <div data-foxy="custom-row" hidden>
+    <slot name="row" />
+  </div>
+  <template data-foxy="row">
+    <li class="foxy-order">
+      <span class="foxy-order-id" data-foxy-field="id"></span>
+      <time class="foxy-order-date" data-foxy-field="date"></time>
+      <span class="foxy-order-total" data-foxy-field="total"></span>
+      <span class="foxy-order-status" data-foxy-field="status"></span>
+      <a class="foxy-order-receipt" data-foxy-field="receipt">
+        {l.viewReceipt}
+      </a>
+    </li>
+  </template>
+</foxy-astro-orders>
+
+<script>
+  import "../elements/orders";
+</script>
