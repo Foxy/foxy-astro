@@ -11,12 +11,13 @@ import {
   vi,
 } from "vitest";
 import { getClient } from "../client/client";
-import { writeSession } from "../client/cookies";
+import { readSession, writeSession } from "../client/cookies";
 import SignInForm from "../components/SignInForm.astro";
 import { defaultLabels as L } from "../labels";
 import "./sign-in";
 
 const NOW = new Date("2030-01-01T00:00:00.000Z");
+const ORIGIN = "https://shop.example.com";
 const FLAG = "foxy.portal.reset";
 const TEMPORARY = "Temp0rary9x";
 
@@ -49,6 +50,11 @@ function requests() {
     path: new URL(String(url)).pathname.replace("/s/customer", ""),
     body: init?.body ? JSON.parse(String(init.body)) : undefined,
   }));
+}
+
+/** The digest the element stores for the current session. */
+function sessionKey() {
+  return getClient({ base }).sessionKey();
 }
 
 function signedInSession() {
@@ -162,6 +168,7 @@ beforeEach(() => {
 afterEach(() => {
   document.body.replaceChildren();
   wipeCookies();
+  vi.unstubAllGlobals();
   sessionStorage.clear();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -242,7 +249,9 @@ describe("foxy-astro-sign-in: signing in", () => {
     await revealed(element);
     await signInWith(element);
 
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/account"));
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(`${ORIGIN}/account`),
+    );
     expect(assign).toHaveBeenCalledTimes(1);
     expect(requests()).toEqual([
       {
@@ -259,20 +268,26 @@ describe("foxy-astro-sign-in: signing in", () => {
     const element = await mount({ redirect: "/account" });
     await revealed(element);
     await signInWith(element);
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/orders"));
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(`${ORIGIN}/orders`),
+    );
   });
 
-  it.each([["//evil.test"], ["https://evil.test"], ["/\\evil.test"]])(
-    "ignores ?redirect=%s and uses the prop",
-    async (value) => {
-      setUrl(`/sign-in?redirect=${encodeURIComponent(value)}`);
-      const element = await mount({ redirect: "/account" });
-      await revealed(element);
-      await signInWith(element);
-      await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/account"));
-      expect(assign).toHaveBeenCalledTimes(1);
-    },
-  );
+  it.each([
+    ["//evil.test"],
+    ["https://evil.test"],
+    ["/\\evil.test"],
+    ["/.//evil.test"],
+  ])("ignores ?redirect=%s and uses the prop", async (value) => {
+    setUrl(`/sign-in?redirect=${encodeURIComponent(value)}`);
+    const element = await mount({ redirect: "/account" });
+    await revealed(element);
+    await signInWith(element);
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(`${ORIGIN}/account`),
+    );
+    expect(assign).toHaveBeenCalledTimes(1);
+  });
 
   it("stays and says so when there is no redirect target", async () => {
     const element = await mount();
@@ -307,7 +322,9 @@ describe("foxy-astro-sign-in: signing in", () => {
   it("goes to the redirect target when already signed in on connect, without uncloaking", async () => {
     signedInSession();
     const element = await mount({ redirect: "/account" });
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/account"));
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(`${ORIGIN}/account`),
+    );
     await tick();
     expect(element.hasAttribute("data-foxy-cloak")).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -452,8 +469,41 @@ describe("foxy-astro-sign-in: forced password reset", () => {
     await tick();
     expect(visibleViews(element)).toEqual(["reset"]);
     expect(assign).not.toHaveBeenCalled();
-    expect(sessionStorage.getItem(FLAG)).toBe("1");
+    // The flag names the session by a digest, never by its token.
+    const key = await sessionKey();
+    expect(key).toMatch(/^[0-9a-f]{16}$/);
+    expect(sessionStorage.getItem(FLAG)).toBe(key);
     expect(document.activeElement).toBe($(element, "reset-title"));
+  });
+
+  it("still shows the reset view when sessionStorage refuses the flag", async () => {
+    const writes = vi.fn(() => {
+      throw new DOMException("Blocked", "SecurityError");
+    });
+    vi.stubGlobal("sessionStorage", {
+      getItem: () => null,
+      setItem: writes,
+      removeItem: () => {},
+      clear: () => {},
+    });
+    const element = await signInWithTemporary();
+    await vi.waitFor(() => expect(visibleViews(element)).toEqual(["reset"]));
+    // The re-render queued by foxy:signin must not treat the reset as done.
+    await tick();
+    expect(writes).toHaveBeenCalledWith(FLAG, expect.any(String));
+    expect(visibleViews(element)).toEqual(["reset"]);
+    expect(assign).not.toHaveBeenCalled();
+
+    $(element, "reset-password").value = "new-password-1";
+    $(element, "reset-confirm").value = "new-password-1";
+    submit(element, "reset");
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(`${ORIGIN}/account`),
+    );
+    expect(requests()[1].body).toEqual({
+      password: "new-password-1",
+      password_old: TEMPORARY,
+    });
   });
 
   it("keeps the temporary password out of storage, attributes and the page", async () => {
@@ -482,7 +532,9 @@ describe("foxy-astro-sign-in: forced password reset", () => {
     $(element, "reset-confirm").value = "new-password-1";
     submit(element, "reset");
 
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/account"));
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(`${ORIGIN}/account`),
+    );
     expect(requests()[1]).toEqual({
       method: "PATCH",
       path: "/",
@@ -495,7 +547,7 @@ describe("foxy-astro-sign-in: forced password reset", () => {
 
   it("after a reload with the flag and a session, shows the reset view and sends no password_old", async () => {
     signedInSession();
-    sessionStorage.setItem(FLAG, "1");
+    sessionStorage.setItem(FLAG, (await sessionKey())!);
     fetchMock.mockImplementation(async () => json({}));
     const element = await mount({ redirect: "/account" });
     await vi.waitFor(() => expect(visibleViews(element)).toEqual(["reset"]));
@@ -505,27 +557,79 @@ describe("foxy-astro-sign-in: forced password reset", () => {
     $(element, "reset-password").value = "new-password-1";
     $(element, "reset-confirm").value = "new-password-1";
     submit(element, "reset");
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/account"));
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(`${ORIGIN}/account`),
+    );
     expect(requests()).toEqual([
       { method: "PATCH", path: "/", body: { password: "new-password-1" } },
     ]);
     expect(sessionStorage.getItem(FLAG)).toBeNull();
   });
 
-  it("asks to sign in again with the temporary password when the API refuses the change after a reload", async () => {
+  it("after a reload, a refused change signs out and returns to sign-in with resetRejected", async () => {
     signedInSession();
-    sessionStorage.setItem(FLAG, "1");
-    fetchMock.mockImplementation(async () => json({}, 400));
+    sessionStorage.setItem(FLAG, (await sessionKey())!);
+    fetchMock.mockImplementation(async (_url, init) =>
+      init?.method === "DELETE"
+        ? new Response(null, { status: 204 })
+        : json({}, 400),
+    );
     const element = await mount({ redirect: "/account" });
     await vi.waitFor(() => expect(visibleViews(element)).toEqual(["reset"]));
     $(element, "reset-password").value = "new-password-1";
     $(element, "reset-confirm").value = "new-password-1";
     submit(element, "reset");
+
     await vi.waitFor(() => expect(live(element)).toBe(L.resetRejected));
-    expect(submitButton(element, "reset").disabled).toBe(false);
-    expect($(element, "reset-password").value).toBe("");
+    expect(visibleViews(element)).toEqual(["signin"]);
+    expect(sessionStorage.getItem(FLAG)).toBeNull();
+    expect(readSession(document)).toBeNull();
+    expect(requests().map((request) => request.method)).toEqual([
+      "PATCH",
+      "DELETE",
+    ]);
+    expect(submitButton(element, "signin").disabled).toBe(false);
     expect(assign).not.toHaveBeenCalled();
   });
+
+  it("when the temporary password no longer matches, signs out and opens forgot password", async () => {
+    const element = await signInWithTemporary();
+    await vi.waitFor(() => expect(visibleViews(element)).toEqual(["reset"]));
+    fetchMock.mockImplementation(async (_url, init) =>
+      init?.method === "DELETE"
+        ? new Response(null, { status: 204 })
+        : json({}, 400),
+    );
+    $(element, "reset-password").value = "new-password-1";
+    $(element, "reset-confirm").value = "new-password-1";
+    submit(element, "reset");
+
+    await vi.waitFor(() => expect(live(element)).toBe(L.temporaryExpired));
+    expect(L.temporaryExpired).not.toBe(L.resetRejected);
+    expect(visibleViews(element)).toEqual(["forgot"]);
+    expect($(element, "forgot-email").value).toBe("customer@example.com");
+    expect(sessionStorage.getItem(FLAG)).toBeNull();
+    expect(readSession(document)).toBeNull();
+    expect(requests()[1].body).toEqual({
+      password: "new-password-1",
+      password_old: TEMPORARY,
+    });
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it.each([["0123456789abcdef"], ["1"]])(
+    "ignores and removes a flag (%s) that belongs to another session",
+    async (value) => {
+      signedInSession();
+      sessionStorage.setItem(FLAG, value);
+      const element = await mount({ redirect: "/account" });
+      await vi.waitFor(() =>
+        expect(assign).toHaveBeenCalledWith(`${ORIGIN}/account`),
+      );
+      expect(visibleViews(element)).toEqual(["signin"]);
+      expect(sessionStorage.getItem(FLAG)).toBeNull();
+    },
+  );
 
   it("drops a stale flag when there is no session", async () => {
     sessionStorage.setItem(FLAG, "1");
@@ -537,7 +641,9 @@ describe("foxy-astro-sign-in: forced password reset", () => {
 
   it("navigates and never shows the reset view with skip-password-reset", async () => {
     const element = await signInWithTemporary({ skipPasswordReset: true });
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/account"));
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(`${ORIGIN}/account`),
+    );
     expect(visibleViews(element)).toEqual(["signin"]);
     expect(sessionStorage.getItem(FLAG)).toBeNull();
   });
@@ -568,7 +674,9 @@ describe("foxy-astro-sign-in: forced password reset", () => {
     element
       .querySelector<HTMLButtonElement>('[data-foxy-action="skip"]')!
       .click();
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/account"));
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(`${ORIGIN}/account`),
+    );
     expect(sessionStorage.getItem(FLAG)).toBeNull();
     expect(requests().map((request) => request.method)).toEqual(["POST"]);
   });

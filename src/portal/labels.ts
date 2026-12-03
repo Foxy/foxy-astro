@@ -27,6 +27,8 @@ export const defaultLabels: Record<string, string> = {
   savePassword: "Save password",
   skipReset: "Skip for now",
   passwordChanged: "Your password has been changed.",
+  temporaryExpired:
+    "Your temporary password has expired or was already used. Enter your email to get a new one.",
   resetRejected:
     "Your new password could not be saved. Sign in again with the temporary password from your email, then choose a new password.",
 

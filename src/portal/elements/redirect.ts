@@ -1,9 +1,13 @@
 /**
- * Where to go after signing in. The current URL's `redirect` parameter wins
- * when it is a path on the same site; anything else in it is ignored, so a
- * crafted link cannot send the customer to another site. Otherwise
- * `fallback`, which the page author chose, when it is an http(s) URL or a
- * path. Returns null when there is neither.
+ * Where to go after signing in, as an absolute URL. The current URL's
+ * `redirect` parameter wins when it is a path on the same site; anything else
+ * in it is ignored, so a crafted link cannot send the customer to another
+ * site. Otherwise `fallback`, which the page author chose, when it is an
+ * http(s) URL or a path. Returns null when there is neither.
+ *
+ * The result is absolute so that no later parse can change its origin: a
+ * same-site path such as "/.//x" parses to the path "//x", which as a
+ * relative URL would name the host "x".
  */
 export function redirectTarget(
   currentUrl: URL,
@@ -17,7 +21,7 @@ export function redirectTarget(
   return fallback ? fallbackTarget(fallback, currentUrl) : null;
 }
 
-/** `value` as path, query and fragment when it is a path on `base`'s site. */
+/** `value` as an absolute URL when it is a path on `base`'s site. */
 function sameSitePath(value: string | null, base: URL): string | null {
   if (
     !value ||
@@ -35,9 +39,7 @@ function sameSitePath(value: string | null, base: URL): string | null {
   } catch {
     return null;
   }
-  return url.origin === base.origin
-    ? url.pathname + url.search + url.hash
-    : null;
+  return isSameSite(url, base) ? url.href : null;
 }
 
 function fallbackTarget(value: string, base: URL): string | null {
@@ -48,9 +50,13 @@ function fallbackTarget(value: string, base: URL): string | null {
     return null;
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-  return url.origin === base.origin
-    ? url.pathname + url.search + url.hash
-    : url.href;
+  if (url.origin === base.origin && !isSameSite(url, base)) return null;
+  return url.href;
+}
+
+/** Same origin, with a path that stays a path when read on its own. */
+function isSameSite(url: URL, base: URL): boolean {
+  return url.origin === base.origin && !url.pathname.startsWith("//");
 }
 
 /** Leaves the page. The one place the portal elements navigate from. */

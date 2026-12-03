@@ -15,6 +15,11 @@ export interface PortalClient {
   /** The store's public customer portal settings, fetched once per page. */
   settings(): Promise<PortalSettings>;
   isSignedIn(): boolean;
+  /**
+   * A short value that names the current session without revealing it: the
+   * first 16 hex characters of the SHA-256 of its token. Null when signed out.
+   */
+  sessionKey(): Promise<string | null>;
   signIn(
     email: string,
     password: string,
@@ -213,6 +218,18 @@ class Client implements PortalClient {
 
   isSignedIn(): boolean {
     return this.#store.read() !== null;
+  }
+
+  async sessionKey(): Promise<string | null> {
+    const token = this.#store.read()?.sessionToken;
+    if (!token) return null;
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(token),
+    );
+    return [...new Uint8Array(digest).slice(0, 8)]
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
   }
 
   async signIn(

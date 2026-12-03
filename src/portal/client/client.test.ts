@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { createHash } from "node:crypto";
 import type { Window as HappyWindow } from "happy-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { baseFor, getClient, type PortalClient } from "./client";
@@ -662,6 +663,48 @@ describe("getCheckoutUrl", () => {
     expect(api.getCheckoutUrl()).toBe(
       "https://shop.example.com/checkout?a=1&b=2",
     );
+  });
+});
+
+describe("sessionKey", () => {
+  it("is null when signed out", async () => {
+    await expect(client().sessionKey()).resolves.toBeNull();
+  });
+
+  it("is the first 16 hex characters of the token's SHA-256, never the token", async () => {
+    signedIn();
+    const expected = createHash("sha256")
+      .update("t")
+      .digest("hex")
+      .slice(0, 16);
+    const key = await client().sessionKey();
+    expect(key).toBe(expected);
+    expect(key).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it("stays the same when the session slides, and changes with the session", async () => {
+    signedIn();
+    const api = client();
+    const first = await api.sessionKey();
+    writeSession(
+      {
+        sessionToken: "t",
+        jwt: "j",
+        start: new Date(NOW.getTime() + 60_000).toISOString(),
+        expiresIn: 3600,
+      },
+      document,
+      NOW,
+    );
+    await expect(api.sessionKey()).resolves.toBe(first);
+
+    fetchMock.mockResolvedValueOnce(
+      json({ ...SIGN_IN, session_token: "other" }),
+    );
+    await api.signIn("a@example.com", "pw");
+    const second = await api.sessionKey();
+    expect(second).not.toBe(first);
+    expect(second).not.toContain("other");
   });
 });
 

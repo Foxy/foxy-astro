@@ -2,7 +2,10 @@ import { PortalError } from "../client/errors";
 import { FoxyElement, define } from "./base";
 import { navigate, redirectTarget } from "./redirect";
 
-/** `"1"` in `sessionStorage` while a forced password reset is pending. */
+/**
+ * `sessionStorage` key that holds the session key (a digest, never the token)
+ * of the session whose forced password reset is still pending.
+ */
 const RESET_FLAG = "foxy.portal.reset";
 const MAX_PASSWORD_LENGTH = 50;
 
@@ -11,20 +14,21 @@ type View = "signin" | "forgot" | "reset";
 type Task = (signal: AbortSignal) => Promise<void>;
 type Rule = [input: HTMLInputElement, labelKey: string | null];
 
-function resetPending(): boolean {
+function storedResetKey(): string | null {
   try {
-    return globalThis.sessionStorage?.getItem(RESET_FLAG) === "1";
+    return globalThis.sessionStorage?.getItem(RESET_FLAG) ?? null;
   } catch {
-    return false;
+    return null;
   }
 }
 
-function setResetPending(pending: boolean): void {
+function storeResetKey(key: string | null): void {
   try {
-    if (pending) globalThis.sessionStorage?.setItem(RESET_FLAG, "1");
+    if (key) globalThis.sessionStorage?.setItem(RESET_FLAG, key);
     else globalThis.sessionStorage?.removeItem(RESET_FLAG);
   } catch {
-    // Storage blocked: the reset view still works until the page reloads.
+    // Storage blocked: the element's own #resetKey still holds the reset
+    // until the page reloads.
   }
 }
 
@@ -45,6 +49,11 @@ export class FoxySignIn extends FoxyElement {
    * `password_old`. Kept in this field only: never stored or rendered.
    */
   #temporary: string | null = null;
+  /**
+   * Session key of the session whose forced reset is pending. Kept alongside
+   * the stored flag, so a blocked `sessionStorage` cannot skip the reset.
+   */
+  #resetKey: string | null = null;
   /** The submit in progress. Renders wait for it, so they cannot act mid-flow. */
   #flow: Promise<void> | null = null;
   /** Set once navigation has started; the element then stays as it is. */
@@ -60,6 +69,8 @@ export class FoxySignIn extends FoxyElement {
       // Never let the browser submit the form, which would send the password
       // to the page's own URL.
       event.preventDefault();
+      // Write requests are deliberately not aborted on disconnect: aborting a
+      // POST does not undo it. Their results are ignored instead.
       this.#submit(name);
     });
     this.addEventListener("click", (event) => {
@@ -85,20 +96,32 @@ export class FoxySignIn extends FoxyElement {
     // A submit in progress decides what comes next; look again once it is done.
     while (this.#flow) await this.#flow;
     if (signal.aborted || this.#leaving) return;
+    const key = await this.client.sessionKey();
+    // A submit that started meanwhile decides instead.
+    if (signal.aborted || this.#leaving || this.#flow) return;
 
-    if (!this.client.isSignedIn()) {
-      setResetPending(false);
-      this.#temporary = null;
+    if (!key) {
+      this.#endReset();
       if (this.#view() === "reset") this.#show("signin");
       return;
     }
-    if (resetPending() && !this.#skipsReset) {
+    // A flag left by another session (or in an older format) does not count.
+    const stored = storedResetKey();
+    if (stored !== null && stored !== key) storeResetKey(null);
+    const pending = stored === key || this.#resetKey === key;
+    if (pending && !this.#skipsReset) {
       this.#show("reset");
       return;
     }
-    setResetPending(false);
-    this.#temporary = null;
+    this.#endReset();
     if (!this.#goToTarget() && this.#view() === "reset") this.#show("signin");
+  }
+
+  /** Forgets a pending forced reset: the flag, the key and the password. */
+  #endReset(): void {
+    storeResetKey(null);
+    this.#resetKey = null;
+    this.#temporary = null;
   }
 
   get #skipsReset(): boolean {
@@ -140,7 +163,8 @@ export class FoxySignIn extends FoxyElement {
         const { forcePasswordReset } = await this.client.signIn(address, typed);
         if (forcePasswordReset && !this.#skipsReset) {
           this.#temporary = typed;
-          setResetPending(true);
+          this.#resetKey = await this.client.sessionKey();
+          storeResetKey(this.#resetKey);
           if (!signal.aborted) this.#show("reset");
           return;
         }
@@ -212,18 +236,34 @@ export class FoxySignIn extends FoxyElement {
     return async (signal) => {
       try {
         await this.client.changePassword(password, old);
-        setResetPending(false);
-        this.#temporary = null;
+        this.#endReset();
         if (signal.aborted || this.#goToTarget()) return;
         this.#show("signin");
         this.announce(this.labels.passwordChanged);
       } catch (error) {
-        if (error instanceof PortalError && error.code === "unauthorized") {
-          setResetPending(false);
-          this.#temporary = null;
+        const code = error instanceof PortalError ? error.code : null;
+        if (code === "unauthorized") {
+          this.#endReset();
           if (signal.aborted) return;
           this.#show("signin");
           this.announce(this.labels.sessionEnded);
+          return;
+        }
+        if (code === "invalid" || code === "forbidden") {
+          // The API refused the change for this session. With the temporary
+          // password, it no longer matched (expired or already used); without
+          // it, the one change the session allowed is gone. Either way the
+          // customer starts again, signed out.
+          this.#endReset();
+          await this.client.signOut();
+          if (signal.aborted) return;
+          if (old !== undefined) {
+            this.#openForgot();
+            this.announce(this.labels.temporaryExpired);
+          } else {
+            this.#show("signin");
+            this.announce(this.labels.resetRejected);
+          }
           return;
         }
         if (!signal.aborted) this.#fail(error, "reset");
@@ -239,8 +279,7 @@ export class FoxySignIn extends FoxyElement {
   }
 
   #skipReset(): void {
-    setResetPending(false);
-    this.#temporary = null;
+    this.#endReset();
     this.#clearPasswords("reset");
     if (!this.#goToTarget()) this.#show("signin");
   }
@@ -361,11 +400,8 @@ export class FoxySignIn extends FoxyElement {
         return form === "signin" ? labels.signInFailed : labels.sessionEnded;
       case "invalid":
         if (form === "forgot") return labels.emailInvalid;
-        if (form === "reset") return labels.resetRejected;
         // Status 0: the browser would not keep the session.
         return error.status === 0 ? labels.cookiesBlocked : labels.signInFailed;
-      case "forbidden":
-        return form === "reset" ? labels.resetRejected : labels.serverError;
       default:
         // The API also answers a hit rate limit with a plain server error,
         // which is why this label asks the customer to wait after several tries.
