@@ -32,6 +32,20 @@ export const defaultLabels: Record<string, string> = {
   resetRejected:
     "Your new password could not be saved. Sign in again with the temporary password from your email, then choose a new password.",
 
+  // Sign-up form
+  signUpTitle: "Create an account",
+  signUp: "Create account",
+  repeatPassword: "Confirm password",
+  termsAccept: "I accept the terms of service.",
+  termsLink: "Read the terms of service",
+  termsRequired: "Accept the terms of service to continue.",
+  accountCreated: "Your account has been created and you are signed in.",
+  emailInUse: "An account with this email address already exists.",
+  captchaFailed: "The security check failed. Try again.",
+  captchaLoadFailed:
+    "The security check could not be loaded. Check your connection and try again.",
+  signUpUnavailable: "Sign-up is not available right now.",
+
   // Profile
   profileTitle: "Your profile",
   firstName: "First name",

@@ -63,3 +63,24 @@ function isSameSite(url: URL, base: URL): boolean {
 export function navigate(url: string): void {
   location.assign(url);
 }
+
+/**
+ * Navigates to the redirect target (see `redirectTarget`; `fallback` is the
+ * page author's choice). Returns false, and stays, when there is no target or
+ * it is the page the customer is already on.
+ */
+export function goToRedirect(fallback?: string): boolean {
+  const here = new URL(location.href);
+  const target = redirectTarget(here, fallback);
+  if (!target) return false;
+  const next = new URL(target, here);
+  if (
+    next.origin === here.origin &&
+    next.pathname === here.pathname &&
+    next.search === here.search
+  ) {
+    return false;
+  }
+  navigate(target);
+  return true;
+}

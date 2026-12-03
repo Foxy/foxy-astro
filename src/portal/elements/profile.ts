@@ -2,14 +2,14 @@ import { PortalError } from "../client/errors";
 import type { Customer } from "../client/types";
 import { define } from "./base";
 import {
+  confirmationRule,
+  emailRule,
   FoxyFormElement,
   MAX_PASSWORD_LENGTH,
+  nameRule,
   passwordRule,
   type Task,
 } from "./form";
-
-const MAX_NAME_LENGTH = 50;
-const MAX_EMAIL_LENGTH = 100;
 
 type Form = "profile" | "password";
 interface Saved {
@@ -130,20 +130,10 @@ export class FoxyProfile extends FoxyFormElement {
     current.value = "";
     const emailChanged = values.email !== this.#saved.email;
 
-    const emailRule = !values.email
-      ? "emailRequired"
-      : values.email.length > MAX_EMAIL_LENGTH
-        ? "emailTooLong"
-        : !/^\S+@\S+$/.test(values.email)
-          ? "emailInvalid"
-          : null;
     const valid = this.check([
-      [
-        first,
-        values.first_name.length > MAX_NAME_LENGTH ? "nameTooLong" : null,
-      ],
-      [last, values.last_name.length > MAX_NAME_LENGTH ? "nameTooLong" : null],
-      [email, emailRule],
+      [first, nameRule(values.first_name)],
+      [last, nameRule(values.last_name)],
+      [email, emailRule(values.email)],
       [
         current,
         emailChanged
@@ -199,13 +189,7 @@ export class FoxyProfile extends FoxyFormElement {
     confirm.value = "";
 
     const nextRule = passwordRule(typed.next);
-    const confirmRule = nextRule
-      ? null
-      : !confirmation
-        ? "passwordRequired"
-        : confirmation !== typed.next
-          ? "passwordMismatch"
-          : null;
+    const confirmRule = confirmationRule(typed.next, confirmation);
     const currentRule = !typed.current
       ? "currentPasswordRequired"
       : typed.current.length > MAX_PASSWORD_LENGTH

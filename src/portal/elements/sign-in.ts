@@ -1,7 +1,12 @@
 import { PortalError } from "../client/errors";
 import { define } from "./base";
-import { FoxyFormElement, passwordRule, type Task } from "./form";
-import { navigate, redirectTarget } from "./redirect";
+import {
+  confirmationRule,
+  FoxyFormElement,
+  passwordRule,
+  type Task,
+} from "./form";
+import { goToRedirect } from "./redirect";
 
 /**
  * `sessionStorage` key that holds the session key (a digest, never the token)
@@ -180,13 +185,7 @@ export class FoxySignIn extends FoxyFormElement {
     const confirm = this.field<HTMLInputElement>("reset-confirm");
     if (!next || !confirm) return null;
     const nextRule = passwordRule(next.value);
-    const confirmRule = nextRule
-      ? null
-      : !confirm.value
-        ? "passwordRequired"
-        : confirm.value !== next.value
-          ? "passwordMismatch"
-          : null;
+    const confirmRule = confirmationRule(next.value, confirm.value);
     if (confirmRule === "passwordMismatch") {
       next.value = "";
       confirm.value = "";
@@ -262,22 +261,8 @@ export class FoxySignIn extends FoxyFormElement {
    * none or it is the current page.
    */
   #goToTarget(): boolean {
-    const here = new URL(location.href);
-    const target = redirectTarget(
-      here,
-      this.getAttribute("redirect") ?? undefined,
-    );
-    if (!target) return false;
-    const next = new URL(target, here);
-    if (
-      next.origin === here.origin &&
-      next.pathname === here.pathname &&
-      next.search === here.search
-    ) {
-      return false;
-    }
+    if (!goToRedirect(this.getAttribute("redirect") ?? undefined)) return false;
     this.#leaving = true;
-    navigate(target);
     return true;
   }
 

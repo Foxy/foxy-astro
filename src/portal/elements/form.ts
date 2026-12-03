@@ -8,11 +8,40 @@ export type Task = (signal: AbortSignal) => Promise<void>;
 /** An input and the label key of the message to show for it, or null if valid. */
 export type Rule = [input: HTMLInputElement, labelKey: string | null];
 
+export const MAX_NAME_LENGTH = 50;
+export const MAX_EMAIL_LENGTH = 100;
+
 /** The label key for a password that is empty or too long, else null. */
 export function passwordRule(value: string): string | null {
   if (!value) return "passwordRequired";
   if (value.length > MAX_PASSWORD_LENGTH) return "passwordTooLong";
   return null;
+}
+
+/**
+ * The label key for a confirmation that is empty or differs from `password`,
+ * else null. Null too while `password` itself is invalid: that is the
+ * message to show first.
+ */
+export function confirmationRule(
+  password: string,
+  confirmation: string,
+): string | null {
+  if (passwordRule(password)) return null;
+  if (!confirmation) return "passwordRequired";
+  return confirmation === password ? null : "passwordMismatch";
+}
+
+/** The label key for a name that is too long, else null. */
+export function nameRule(value: string): string | null {
+  return value.length > MAX_NAME_LENGTH ? "nameTooLong" : null;
+}
+
+/** The label key for an email address that is empty, too long or malformed, else null. */
+export function emailRule(value: string): string | null {
+  if (!value) return "emailRequired";
+  if (value.length > MAX_EMAIL_LENGTH) return "emailTooLong";
+  return /^\S+@\S+$/.test(value) ? null : "emailInvalid";
 }
 
 /**
