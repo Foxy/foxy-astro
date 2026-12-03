@@ -6,12 +6,15 @@ const root = resolve(import.meta.dirname, "../..");
 const pkg = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
 
 describe("package exports", () => {
-  it.each([".", "./portal", "./portal/styles.css", "./server"])(
-    "%s points at a file that exists",
-    (key) => {
-      const target = pkg.exports[key];
-      expect(typeof target).toBe("string");
-      expect(existsSync(resolve(root, target))).toBe(true);
-    },
-  );
+  it.each([
+    ".",
+    "./portal",
+    "./portal/client",
+    "./portal/styles.css",
+    "./server",
+  ])("%s points at a file that exists", (key) => {
+    const target = pkg.exports[key];
+    expect(typeof target).toBe("string");
+    expect(existsSync(resolve(root, target))).toBe(true);
+  });
 });

@@ -33,11 +33,11 @@ export abstract class FoxyElement extends HTMLElement {
     const controller = new AbortController();
     this.#controller = controller;
     this.signal = controller.signal;
-    const refresh = () => void this.#run();
+    const refresh = () => void this.#run(controller.signal);
     for (const name of REFRESH_EVENTS) {
       document.addEventListener(name, refresh, { signal: controller.signal });
     }
-    void this.#run().then(() => {
+    void this.#run(controller.signal).then(() => {
       if (!controller.signal.aborted) this.reveal();
     });
   }
@@ -62,11 +62,12 @@ export abstract class FoxyElement extends HTMLElement {
     return this.querySelector<T>(`[data-foxy="${name}"]`);
   }
 
-  async #run(): Promise<void> {
+  /** Renders, and logs a failure unless `signal`'s connection has ended. */
+  async #run(signal: AbortSignal): Promise<void> {
     try {
       await this.render();
     } catch (error) {
-      if (!this.signal.aborted) console.error(error);
+      if (!signal.aborted) console.error(error);
     }
   }
 

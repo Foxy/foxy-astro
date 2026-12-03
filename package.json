@@ -26,6 +26,7 @@
     ".": "./src/index.ts",
     "./cart": "./src/cart/index.ts",
     "./portal": "./src/portal/index.ts",
+    "./portal/client": "./src/portal/client/index.ts",
     "./portal/styles.css": "./src/portal/styles.css",
     "./server": "./src/server/index.ts"
   },

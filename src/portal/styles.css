@@ -8,7 +8,11 @@ foxy-astro-sign-out[data-foxy-cloak] {
   visibility: hidden;
 }
 
-foxy-astro-show [hidden],
+/* `display: contents` above overrides the browser's default `[hidden]` rule. */
+foxy-astro-show[hidden] {
+  display: none !important;
+}
+
 foxy-astro-sign-out [hidden] {
   display: none !important;
 }

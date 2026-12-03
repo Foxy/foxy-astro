@@ -89,61 +89,61 @@ afterEach(() => {
 
 describe("foxy-astro-show when signed-in / signed-out", () => {
   it("hides signed-in content when signed out, then shows it after sign-in", async () => {
-    const { element, child } = mount({ when: "signed-in" });
+    const { element } = mount({ when: "signed-in" });
     await vi.waitFor(() =>
       expect(element.hasAttribute("data-foxy-cloak")).toBe(false),
     );
-    expect(child.hidden).toBe(true);
+    expect(element.hidden).toBe(true);
 
     signIn();
     document.dispatchEvent(new CustomEvent("foxy:signin"));
-    await vi.waitFor(() => expect(child.hidden).toBe(false));
+    await vi.waitFor(() => expect(element.hidden).toBe(false));
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("shows signed-out content when signed out and hides it after sign-in", async () => {
-    const { child } = mount({ when: "signed-out" });
-    await vi.waitFor(() => expect(child.hidden).toBe(false));
+    const { element } = mount({ when: "signed-out" });
+    await vi.waitFor(() => expect(element.hidden).toBe(false));
 
     signIn();
     document.dispatchEvent(new CustomEvent("foxy:signin"));
-    await vi.waitFor(() => expect(child.hidden).toBe(true));
+    await vi.waitFor(() => expect(element.hidden).toBe(true));
   });
 
   it("hides signed-in content again on sign-out", async () => {
     signIn();
-    const { child } = mount({ when: "signed-in" });
-    await vi.waitFor(() => expect(child.hidden).toBe(false));
+    const { element } = mount({ when: "signed-in" });
+    await vi.waitFor(() => expect(element.hidden).toBe(false));
 
     wipeCookies();
     document.dispatchEvent(new CustomEvent("foxy:signout"));
-    await vi.waitFor(() => expect(child.hidden).toBe(true));
+    await vi.waitFor(() => expect(element.hidden).toBe(true));
   });
 
   it("keeps content hidden for an unknown condition", async () => {
-    const { element, child } = mount({ when: "nonsense" });
+    const { element } = mount({ when: "nonsense" });
     await vi.waitFor(() =>
       expect(element.hasAttribute("data-foxy-cloak")).toBe(false),
     );
-    expect(child.hidden).toBe(true);
+    expect(element.hidden).toBe(true);
   });
 });
 
 describe("foxy-astro-show when subscribed", () => {
   it("makes no request and hides the content when signed out", async () => {
-    const { element, child } = mount({ when: "subscribed" });
+    const { element } = mount({ when: "subscribed" });
     await vi.waitFor(() =>
       expect(element.hasAttribute("data-foxy-cloak")).toBe(false),
     );
-    expect(child.hidden).toBe(true);
+    expect(element.hidden).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("asks for active subscriptions with their items", async () => {
     signIn();
     fetchMock.mockImplementation(async () => subscriptions(["silver"]));
-    const { child } = mount({ when: "subscribed" });
-    await vi.waitFor(() => expect(child.hidden).toBe(false));
+    const { element } = mount({ when: "subscribed" });
+    await vi.waitFor(() => expect(element.hidden).toBe(false));
 
     const url = new URL(String(fetchMock.mock.calls[0][0]));
     expect(url.pathname).toBe("/s/customer/subscriptions");
@@ -157,34 +157,34 @@ describe("foxy-astro-show when subscribed", () => {
       subscriptions(["silver"], ["bronze", "gold"]),
     );
     const match = mount({ when: "subscribed", code: "gold" });
-    await vi.waitFor(() => expect(match.child.hidden).toBe(false));
+    await vi.waitFor(() => expect(match.element.hidden).toBe(false));
 
     fetchMock.mockImplementation(async () => subscriptions(["silver"]));
     const miss = mount({ when: "subscribed", code: "gold" });
     await vi.waitFor(() =>
       expect(miss.element.hasAttribute("data-foxy-cloak")).toBe(false),
     );
-    expect(miss.child.hidden).toBe(true);
+    expect(miss.element.hidden).toBe(true);
   });
 
   it("hides the content when there are no subscriptions", async () => {
     signIn();
     fetchMock.mockImplementation(async () => json({ total: 0 }));
-    const { element, child } = mount({ when: "subscribed" });
+    const { element } = mount({ when: "subscribed" });
     await vi.waitFor(() =>
       expect(element.hasAttribute("data-foxy-cloak")).toBe(false),
     );
-    expect(child.hidden).toBe(true);
+    expect(element.hidden).toBe(true);
   });
 
   it("keeps the content hidden when the request fails", async () => {
     signIn();
     fetchMock.mockImplementation(async () => json({}, 500));
-    const { element, child } = mount({ when: "subscribed" });
+    const { element } = mount({ when: "subscribed" });
     await vi.waitFor(() =>
       expect(element.hasAttribute("data-foxy-cloak")).toBe(false),
     );
-    expect(child.hidden).toBe(true);
+    expect(element.hidden).toBe(true);
   });
 
   it("passes the element's signal, which aborts on disconnect", async () => {
@@ -220,8 +220,8 @@ describe("foxy-astro-show when attribute", () => {
   it("shows when an attribute with that name exists", async () => {
     signIn();
     fetchMock.mockImplementation(async () => attributes.clone());
-    const { child } = mount({ when: "attribute", name: "beta" });
-    await vi.waitFor(() => expect(child.hidden).toBe(false));
+    const { element } = mount({ when: "attribute", name: "beta" });
+    await vi.waitFor(() => expect(element.hidden).toBe(false));
     expect(new URL(String(fetchMock.mock.calls[0][0])).pathname).toBe(
       "/s/customer/attributes",
     );
@@ -231,21 +231,133 @@ describe("foxy-astro-show when attribute", () => {
     signIn();
     fetchMock.mockImplementation(async () => attributes.clone());
     const hit = mount({ when: "attribute", name: "tier", value: "vip" });
-    await vi.waitFor(() => expect(hit.child.hidden).toBe(false));
+    await vi.waitFor(() => expect(hit.element.hidden).toBe(false));
 
     const miss = mount({ when: "attribute", name: "tier", value: "basic" });
     await vi.waitFor(() =>
       expect(miss.element.hasAttribute("data-foxy-cloak")).toBe(false),
     );
-    expect(miss.child.hidden).toBe(true);
+    expect(miss.element.hidden).toBe(true);
   });
 
   it("makes no request when signed out", async () => {
-    const { element, child } = mount({ when: "attribute", name: "beta" });
+    const { element } = mount({ when: "attribute", name: "beta" });
     await vi.waitFor(() =>
       expect(element.hasAttribute("data-foxy-cloak")).toBe(false),
     );
-    expect(child.hidden).toBe(true);
+    expect(element.hidden).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("foxy-astro-show host and failure handling", () => {
+  it("hides bare text through the host", async () => {
+    const element = document.createElement("foxy-astro-show");
+    element.setAttribute("base", base);
+    element.setAttribute("when", "signed-in");
+    element.setAttribute("data-foxy-cloak", "");
+    element.append("Welcome back, member");
+    document.body.append(element);
+    await vi.waitFor(() =>
+      expect(element.hasAttribute("data-foxy-cloak")).toBe(false),
+    );
+    expect(element.hidden).toBe(true);
+
+    signIn();
+    document.dispatchEvent(new CustomEvent("foxy:signin"));
+    await vi.waitFor(() => expect(element.hidden).toBe(false));
+  });
+
+  it("leaves a child the page marked hidden alone", async () => {
+    const { element, child } = mount({ when: "signed-out" });
+    child.hidden = true;
+    await vi.waitFor(() => expect(element.hidden).toBe(false));
+    expect(child.hidden).toBe(true);
+    expect(element.getAttribute("hidden")).toBeNull();
+  });
+
+  it("keeps the host hidden when fx:subscriptions is not an array", async () => {
+    signIn();
+    fetchMock.mockImplementation(async () =>
+      json({ _embedded: { "fx:subscriptions": { oops: true } } }),
+    );
+    const { element } = mount({ when: "subscribed", code: "gold" });
+    await vi.waitFor(() =>
+      expect(element.hasAttribute("data-foxy-cloak")).toBe(false),
+    );
+    expect(element.hidden).toBe(true);
+  });
+
+  it("keeps the host hidden when fx:items is not an array", async () => {
+    signIn();
+    fetchMock.mockImplementation(async () =>
+      json({
+        _embedded: {
+          "fx:subscriptions": [
+            {
+              _embedded: {
+                "fx:transaction_template": {
+                  _embedded: { "fx:items": "gold" },
+                },
+              },
+            },
+          ],
+        },
+      }),
+    );
+    const { element } = mount({ when: "subscribed", code: "gold" });
+    await vi.waitFor(() =>
+      expect(element.hasAttribute("data-foxy-cloak")).toBe(false),
+    );
+    expect(element.hidden).toBe(true);
+  });
+
+  it("logs nothing and ends in the right state when moved while a request is pending", async () => {
+    signIn();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    let calls = 0;
+    fetchMock.mockImplementation((_url, init) => {
+      if (++calls > 1) return Promise.resolve(subscriptions(["gold"]));
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError")),
+        );
+      });
+    });
+    const { element } = mount({ when: "subscribed", code: "gold" });
+    // Starts hidden, so the wait below proves the second render showed it.
+    element.hidden = true;
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    element.remove();
+    document.body.append(element);
+    await vi.waitFor(() => expect(element.hidden).toBe(false));
+    await vi.waitFor(() =>
+      expect(element.hasAttribute("data-foxy-cloak")).toBe(false),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it("does not let a stale render overwrite a newer result", async () => {
+    signIn();
+    const pending: Array<(response: Response) => void> = [];
+    fetchMock.mockImplementation(
+      () => new Promise<Response>((resolve) => pending.push(resolve)),
+    );
+    const { element } = mount({ when: "subscribed" });
+    // Starts hidden, so the wait below proves the newer render showed it.
+    element.hidden = true;
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+
+    document.dispatchEvent(new CustomEvent("foxy:signin"));
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+
+    pending[1](subscriptions(["gold"]));
+    await vi.waitFor(() => expect(element.hidden).toBe(false));
+
+    pending[0](json({ total: 0 }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(element.hidden).toBe(false);
   });
 });
