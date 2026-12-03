@@ -66,22 +66,25 @@ describe("allowedFrequencies", () => {
     expect(await allowedFrequencies(s, { frequency: "1y" })).toEqual(["1m"]);
   });
 
-  it("evaluates queries against the embedded data too", async () => {
+  it("runs in a zone that is not UTC, so date tests can tell local from UTC", () => {
+    expect(new Date(2027, 0, 7).getTimezoneOffset()).toBe(480);
+  });
+
+  it("does not let queries see _embedded or _links, but leaves the object alone", async () => {
     const s = settings({
       allow_frequency_modification: [
-        {
-          jsonata_query:
-            '_embedded."fx:transaction_template".currency_code = "EUR"',
-          values: ["3m"],
-        },
+        { jsonata_query: "$exists(_embedded)", values: ["3m"] },
+        { jsonata_query: "$exists(_links)", values: ["4m"] },
+        { jsonata_query: "$exists(frequency)", values: ["1m"] },
       ],
     });
-    const eur = {
+    const zoomed = {
       frequency: "1m",
+      _links: { self: { href: "https://shop.example.com/x" } },
       _embedded: { "fx:transaction_template": { currency_code: "EUR" } },
     };
-    expect(await allowedFrequencies(s, eur)).toEqual(["3m"]);
-    expect(await allowedFrequencies(s, sub)).toEqual([]);
+    expect(await allowedFrequencies(s, zoomed)).toEqual(["1m"]);
+    expect(Object.keys(zoomed)).toEqual(["frequency", "_links", "_embedded"]);
   });
 
   it("skips a rule whose query is not valid JSONata, without throwing", async () => {
@@ -220,15 +223,46 @@ describe("nextDateConstraints", () => {
     expect(await nextDateConstraints(s, sub)).toEqual({ max: "1y" });
   });
 
-  it("skips a rule with a min or max that is not a frequency", async () => {
+  it.each([
+    ["min", { min: "soon" }],
+    ["max", { max: "1 year" }],
+    ["min that is a number", { min: 7 }],
+  ])(
+    "allows no date change when an applying rule has an unreadable %s",
+    async (_name, bad) => {
+      const s = settings({
+        allow_next_date_modification: [
+          rule({ ...bad, disallowed_dates: ["2027-01-01"] }),
+          rule({ max: "6m" }),
+        ],
+      });
+      expect(await nextDateConstraints(s, sub)).toBe(false);
+    },
+  );
+
+  it("ignores an unreadable min or max in a rule that does not apply", async () => {
     const s = settings({
       allow_next_date_modification: [
-        rule({ min: "soon", max: "1y" }),
+        rule({ jsonata_query: 'frequency = "1y"', min: "soon" }),
         rule({ max: "6m" }),
       ],
     });
     expect(await nextDateConstraints(s, sub)).toEqual({ max: "6m" });
   });
+
+  it.each([[null], [""], [undefined]])(
+    "treats a min or max of %j as absent",
+    async (empty) => {
+      const s = settings({
+        allow_next_date_modification: [
+          rule({ min: empty, max: empty, disallowed_dates: ["2027-01-01"] }),
+        ],
+      });
+      expect(await nextDateConstraints(s, sub)).toEqual({
+        disallowedDates: ["2027-01-01"],
+      });
+    },
+  );
 });
 
 describe("isDateAllowed", () => {
@@ -261,10 +295,25 @@ describe("isDateAllowed", () => {
   });
 
   it("measures twice-a-month as half a month", () => {
-    // 15.5 days from 2027-01-07 09:30 is 2027-01-22 21:30.
+    // 15.5 days from 2027-01-07 09:30 (17:30 UTC) is 2027-01-22 21:30 local,
+    // 2027-01-23 05:30 UTC. Both readings must pass, so 01-23 is out.
     const c = { min: ".5m" };
     expect(isDateAllowed("2027-01-22", c, today)).toBe(false);
-    expect(isDateAllowed("2027-01-23", c, today)).toBe(true);
+    expect(isDateAllowed("2027-01-23", c, today)).toBe(false);
+    expect(isDateAllowed("2027-01-24", c, today)).toBe(true);
+  });
+
+  it("passes min and max only when both local and UTC midnight pass", () => {
+    // 20:00 local on 2027-01-07 is 04:00 UTC on 01-08. One week on is
+    // 01-14 20:00 local = 01-15 04:00 UTC.
+    const evening = new Date(2027, 0, 7, 20, 0);
+    const min = { min: "1w" };
+    expect(isDateAllowed("2027-01-15", min, evening)).toBe(false);
+    expect(isDateAllowed("2027-01-16", min, evening)).toBe(true);
+    // Two weeks on is 01-21 20:00 local = 01-22 04:00 UTC.
+    const max = { max: "2w" };
+    expect(isDateAllowed("2027-01-21", max, evening)).toBe(true);
+    expect(isDateAllowed("2027-01-22", max, evening)).toBe(false);
   });
 
   it("rejects a disallowed date and a date inside a disallowed range", () => {
@@ -279,12 +328,22 @@ describe("isDateAllowed", () => {
     expect(isDateAllowed("2027-01-13", c, today)).toBe(true);
   });
 
-  it("ignores a disallowed entry it cannot read, and keeps a range's first day when its end is unreadable", () => {
-    const c = { disallowedDates: ["whenever", "2027-01-10..oops"] };
-    expect(isDateAllowed("2027-01-09", c, today)).toBe(true);
-    expect(isDateAllowed("2027-01-10", c, today)).toBe(false);
-    expect(isDateAllowed("2027-01-11", c, today)).toBe(true);
+  it("reads dates without zero padding, alone and in ranges", () => {
+    const c = { disallowedDates: ["2027-3-5", "2027-1-10..2027-1-12"] };
+    expect(isDateAllowed("2027-03-05", c, today)).toBe(false);
+    expect(isDateAllowed("2027-01-11", c, today)).toBe(false);
+    expect(isDateAllowed("2027-03-06", c, today)).toBe(true);
+    expect(isDateAllowed("2027-01-13", c, today)).toBe(true);
   });
+
+  it.each([["whenever"], ["2027-01-10..oops"], ["oops..2027-01-10"], [""]])(
+    "blocks every date when a disallowed entry (%j) cannot be read",
+    (entry) => {
+      const c = { disallowedDates: ["2027-03-01", entry] };
+      expect(isDateAllowed("2027-01-09", c, today)).toBe(false);
+      expect(isDateAllowed("2030-06-01", c, today)).toBe(false);
+    },
+  );
 
   it("allows only the given days of the week, Monday being 1", () => {
     const c = { allowedDays: [{ type: "day" as const, days: [1, 3] }] };
@@ -333,6 +392,18 @@ describe("dateBounds", () => {
     expect(isDateAllowed("2027-01-14", c, today)).toBe(false);
     expect(isDateAllowed(max!, c, today)).toBe(true);
     expect(isDateAllowed("2027-01-22", c, today)).toBe(false);
+  });
+
+  it("keeps to the dates that pass in both local and UTC readings", () => {
+    const evening = new Date(2027, 0, 7, 20, 0);
+    const c = { min: "1w", max: "2w" };
+    const { min, max } = dateBounds(c, evening);
+    expect(min).toBe("2027-01-16");
+    expect(max).toBe("2027-01-21");
+    expect(isDateAllowed(min!, c, evening)).toBe(true);
+    expect(isDateAllowed("2027-01-15", c, evening)).toBe(false);
+    expect(isDateAllowed(max!, c, evening)).toBe(true);
+    expect(isDateAllowed("2027-01-22", c, evening)).toBe(false);
   });
 
   it("steps back a day when the limit falls exactly on midnight", () => {

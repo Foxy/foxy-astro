@@ -2,13 +2,26 @@ import { PortalError } from "../client/errors";
 import {
   allowedFrequencies,
   dateBounds,
-  formatDate,
   isDateAllowed,
   nextDateConstraints,
   type NextDateConstraints,
 } from "../client/rules";
 import { define } from "./base";
 import { FoxyFormElement, type Task } from "./form";
+import {
+  count,
+  formatDate,
+  formatTotal,
+  setLink,
+  text,
+  webUrl,
+} from "./format";
+
+/** Subscriptions asked for per request. */
+const PAGE_SIZE = 100;
+/** The most subscriptions shown, and the most requests made to get them. */
+const MAX_SUBSCRIPTIONS = 300;
+const MAX_REQUESTS = 10;
 
 interface Item {
   name?: unknown;
@@ -57,31 +70,26 @@ const UNITS: Record<string, string> = {
   y: "frequencyYear",
 };
 
-/** Text for a value, empty when it is missing. */
-function text(value: unknown): string {
-  return value === null || value === undefined ? "" : String(value);
-}
-
-/** The URL when it is a web address, otherwise null. */
-function webUrl(value: unknown): string | null {
+/**
+ * The calendar date at the start of a date-time the API sends (`YYYY-MM-DD`),
+ * exactly as written. The API gives dates in the store's own zone, so the
+ * text is not parsed as a moment in time: that would move the date for
+ * customers in other zones. Null when missing or zeroed.
+ */
+function calendarDate(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:"
-      ? url.href
-      : null;
-  } catch {
-    return null;
-  }
+  const match = /^([0-9]{4})-([0-9]{2})-([0-9]{2})/.exec(value);
+  if (!match) return null;
+  const [year, month, day] = [match[1], match[2], match[3]].map(Number);
+  if (year < 1 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return `${match[1]}-${match[2]}-${match[3]}`;
 }
 
-/** The date in a field the API sends, or null when it is missing or zeroed. */
-function dateOf(value: unknown): Date | null {
-  if (typeof value !== "string" || !value || value.startsWith("0000")) {
-    return null;
-  }
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+/** What the subscriptions request produced. */
+interface Loaded {
+  list: Subscription[];
+  /** True when more subscriptions exist than were loaded. */
+  truncated: boolean;
 }
 
 /** Replaces `{name}` in `template` with the matching value. */
@@ -165,9 +173,9 @@ export class FoxySubscriptions extends FoxyFormElement {
     }
     this.#key = key;
 
-    let list: Subscription[];
+    let loaded: Loaded | null;
     try {
-      list = await this.#fetch(signal);
+      loaded = await this.#fetch(signal, key);
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof PortalError && error.code === "unauthorized") {
@@ -180,14 +188,19 @@ export class FoxySubscriptions extends FoxyFormElement {
       return;
     }
     if (signal.aborted) return;
-    // The session may have changed in another tab while the request ran.
-    if ((await this.client.sessionKey()) !== key) {
+    // The session may have changed in another tab while the requests ran.
+    if (!loaded || (await this.client.sessionKey()) !== key) {
       if (!signal.aborted) this.#expire();
       return;
     }
     if (signal.aborted) return;
-    this.#show(list);
+    this.#show(loaded.list);
     this.hidden = false;
+    if (loaded.truncated) this.announce(this.#truncated(loaded.list.length));
+  }
+
+  #truncated(shown: number): string {
+    return fill(this.labels.subscriptionsTruncated, { count: String(shown) });
   }
 
   /** Clears everything on screen and hides the element. */
@@ -207,20 +220,47 @@ export class FoxySubscriptions extends FoxyFormElement {
     this.announce("");
   }
 
-  async #fetch(signal: AbortSignal): Promise<Subscription[]> {
-    const page = await this.client.get<{
-      _embedded?: { "fx:subscriptions"?: unknown };
-    }>("/subscriptions", {
-      query: { zoom: "transaction_template:items" },
-      fresh: true,
-      signal,
-    });
-    const list = page?._embedded?.["fx:subscriptions"];
-    return Array.isArray(list)
-      ? (list as unknown[]).filter(
-          (item): item is Subscription => !!item && typeof item === "object",
-        )
-      : [];
+  /**
+   * Loads the subscriptions a page at a time, following `offset` until the
+   * reported total is reached, a page comes back empty, or the caps are hit.
+   * Null when the session changed or the run ended between pages.
+   */
+  async #fetch(
+    signal: AbortSignal,
+    key: string | null,
+  ): Promise<Loaded | null> {
+    const list: Subscription[] = [];
+    for (let requests = 0; requests < MAX_REQUESTS; requests++) {
+      if (requests > 0) {
+        if ((await this.client.sessionKey()) !== key || signal.aborted) {
+          return null;
+        }
+      }
+      const page = await this.client.get<{
+        total_items?: unknown;
+        _embedded?: { "fx:subscriptions"?: unknown };
+      }>("/subscriptions", {
+        query: {
+          zoom: "transaction_template:items",
+          limit: String(Math.min(PAGE_SIZE, MAX_SUBSCRIPTIONS - list.length)),
+          offset: String(list.length),
+        },
+        fresh: true,
+        signal,
+      });
+      const embedded = page?._embedded?.["fx:subscriptions"];
+      const items = Array.isArray(embedded)
+        ? (embedded as unknown[]).filter(
+            (item): item is Subscription => !!item && typeof item === "object",
+          )
+        : [];
+      list.push(...items);
+      if (items.length === 0 || list.length >= count(page?.total_items)) {
+        return { list, truncated: false };
+      }
+      if (list.length >= MAX_SUBSCRIPTIONS) return { list, truncated: true };
+    }
+    return { list, truncated: true };
   }
 
   /** Replaces the rows with `list`, active subscriptions first. */
@@ -252,7 +292,7 @@ export class FoxySubscriptions extends FoxyFormElement {
       row.querySelector<HTMLElement>(`[data-foxy-field="${name}"]`);
     const labels = this.labels;
     const active = isActive(subscription);
-    const ended = dateOf(subscription.end_date);
+    const ended = calendarDate(subscription.end_date);
     const id = idOf(subscription);
     const root = row.firstElementChild;
     if (root) this.#entries.set(root, { subscription, id });
@@ -278,10 +318,10 @@ export class FoxySubscriptions extends FoxyFormElement {
     if (status) {
       status.textContent = !active
         ? labels.subscriptionInactive
-        : dateOf(subscription.first_failed_transaction_date)
+        : calendarDate(subscription.first_failed_transaction_date)
           ? labels.subscriptionPaymentFailed
           : ended
-            ? fill(labels.subscriptionEnds, { date: this.#formatDate(ended) })
+            ? fill(labels.subscriptionEnds, { date: formatCalendar(ended) })
             : labels.subscriptionActive;
     }
 
@@ -293,13 +333,13 @@ export class FoxySubscriptions extends FoxyFormElement {
     }
 
     const next = slot("next-date");
-    const nextDate = dateOf(subscription.next_transaction_date);
+    const nextDate = calendarDate(subscription.next_transaction_date);
     const nextValue = slot("next-date-value");
     if (next) {
       if (active && nextDate) {
         if (nextValue) {
-          nextValue.textContent = this.#formatDate(nextDate);
-          nextValue.setAttribute("datetime", formatDate(nextDate));
+          nextValue.textContent = formatCalendar(nextDate);
+          nextValue.setAttribute("datetime", nextDate);
         }
       } else {
         next.hidden = true;
@@ -308,7 +348,11 @@ export class FoxySubscriptions extends FoxyFormElement {
 
     const total = slot("total");
     if (total) {
-      const formatted = this.#formatTotal(subscription);
+      const template = subscription._embedded?.["fx:transaction_template"];
+      const formatted = formatTotal(
+        template?.total_order,
+        template?.currency_code,
+      );
       const value = slot("total-value");
       if (value) value.textContent = formatted;
       if (!formatted) total.hidden = true;
@@ -316,18 +360,18 @@ export class FoxySubscriptions extends FoxyFormElement {
 
     const links = subscription._links;
     const billing = webUrl(links?.["fx:sub_token_url"]?.href);
-    this.#link(slot("billing"), billing, "updateBilling");
+    setLink(slot("billing"), billing, labels.updateBilling);
     let cancel: string | null = null;
     if (billing && active && !ended) {
       const url = new URL(billing);
       url.searchParams.set("sub_cancel", "true");
       cancel = url.href;
     }
-    this.#link(slot("cancel"), cancel, "cancelSubscription");
-    this.#link(
+    setLink(slot("cancel"), cancel, labels.cancelSubscription);
+    setLink(
       slot("modify"),
       webUrl(links?.["fx:sub_modification_url"]?.href),
-      "changeItems",
+      labels.changeItems,
     );
 
     const edit = slot("edit");
@@ -336,26 +380,6 @@ export class FoxySubscriptions extends FoxyFormElement {
       else edit.remove();
     }
     return row;
-  }
-
-  /** Points `anchor` at `url`, or removes it when there is none. */
-  #link(
-    anchor: HTMLElement | null,
-    url: string | null,
-    labelKey: string,
-  ): void {
-    if (!anchor) return;
-    if (!url) {
-      anchor.remove();
-      return;
-    }
-    anchor.setAttribute("href", url);
-    if (anchor.hasAttribute("target")) {
-      (anchor as HTMLAnchorElement).relList.add("noopener");
-    }
-    if (!anchor.textContent?.trim()) {
-      anchor.textContent = this.labels[labelKey];
-    }
   }
 
   /** Opens the form of the button's row, or closes it when it is open. */
@@ -458,8 +482,7 @@ export class FoxySubscriptions extends FoxyFormElement {
       part("frequency-field")?.remove();
     }
 
-    const saved = dateOf(subscription.next_transaction_date);
-    const savedDate = saved ? formatDate(saved) : "";
+    const savedDate = calendarDate(subscription.next_transaction_date) ?? "";
     const date = part<HTMLInputElement>("next-date");
     if (date && constraints !== false) {
       date.value = savedDate;
@@ -565,9 +588,9 @@ export class FoxySubscriptions extends FoxyFormElement {
 
   /** Shows the saved subscriptions after a successful change. */
   async #reload(run: AbortSignal, key: string | null): Promise<void> {
-    let list: Subscription[];
+    let loaded: Loaded | null;
     try {
-      list = await this.#fetch(run);
+      loaded = await this.#fetch(run, key);
     } catch (error) {
       if (run.aborted) return;
       if (error instanceof PortalError && error.code === "unauthorized") {
@@ -581,13 +604,17 @@ export class FoxySubscriptions extends FoxyFormElement {
       return;
     }
     if (run.aborted) return;
-    if ((await this.client.sessionKey()) !== key) {
+    if (!loaded || (await this.client.sessionKey()) !== key) {
       if (!run.aborted) this.#expire();
       return;
     }
     if (run.aborted) return;
-    this.#show(list);
-    this.announce(this.labels.subscriptionSaved);
+    this.#show(loaded.list);
+    this.announce(
+      loaded.truncated
+        ? `${this.labels.subscriptionSaved} ${this.#truncated(loaded.list.length)}`
+        : this.labels.subscriptionSaved,
+    );
   }
 
   /** Shows why a change was refused: the server's own words for a 400. */
@@ -616,44 +643,15 @@ export class FoxySubscriptions extends FoxyFormElement {
       ? fill(template, { count: String(count) })
       : raw;
   }
+}
 
-  /** Formats with the page's language, or the default one if that is invalid. */
-  #intl<T>(make: (locale: string | undefined) => T): T | null {
-    const lang = document.documentElement.lang || undefined;
-    for (const locale of lang ? [lang, undefined] : [undefined]) {
-      try {
-        return make(locale);
-      } catch {
-        // Tries the next locale.
-      }
-    }
-    return null;
-  }
-
-  /** The calendar date in the customer's own time zone. */
-  #formatDate(date: Date): string {
-    return (
-      this.#intl((locale) => new Intl.DateTimeFormat(locale).format(date)) ??
-      formatDate(date)
-    );
-  }
-
-  #formatTotal(subscription: Subscription): string {
-    const template = subscription._embedded?.["fx:transaction_template"];
-    const raw = template?.total_order;
-    if (raw === null || raw === undefined || raw === "") return "";
-    const number = Number(raw);
-    if (Number.isNaN(number)) return text(raw);
-    const currency = text(template?.currency_code);
-    const formatted = currency
-      ? this.#intl((locale) =>
-          new Intl.NumberFormat(locale, { style: "currency", currency }).format(
-            number,
-          ),
-        )
-      : null;
-    return formatted ?? String(number);
-  }
+/**
+ * A `YYYY-MM-DD` calendar date in the page's language. It is formatted in
+ * UTC so that the day shown is the day written, whatever the browser's zone.
+ */
+function formatCalendar(date: string): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return formatDate(new Date(Date.UTC(year, month - 1, day)), date, "UTC");
 }
 
 define("foxy-astro-subscriptions", FoxySubscriptions);

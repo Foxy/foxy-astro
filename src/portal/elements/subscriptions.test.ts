@@ -223,7 +223,18 @@ beforeEach(() => {
     const path = idOf(url);
     if (path === "/customer_portal_settings") return json(portalSettings);
     if (path === "/subscriptions") {
-      return json({ _embedded: { "fx:subscriptions": subscriptions } });
+      const limit = Number(
+        url.searchParams.get("limit") ?? subscriptions.length,
+      );
+      const offset = Number(url.searchParams.get("offset") ?? 0);
+      const slice = subscriptions.slice(offset, offset + limit);
+      return json({
+        total_items: subscriptions.length,
+        returned_items: slice.length,
+        limit,
+        offset,
+        _embedded: { "fx:subscriptions": slice },
+      });
     }
     if (init?.method === "PATCH" && path.startsWith("/subscriptions/")) {
       const body = JSON.parse(String(init.body));
@@ -306,8 +317,156 @@ describe("foxy-astro-subscriptions: listing", () => {
   it("requests the subscriptions fresh, with their items", async () => {
     await mountSignedIn();
     expect(gets()).toEqual([
-      { path: "/subscriptions", query: { zoom: "transaction_template:items" } },
+      {
+        path: "/subscriptions",
+        query: {
+          zoom: "transaction_template:items",
+          limit: "100",
+          offset: "0",
+        },
+      },
     ]);
+  });
+
+  it("shows the date of a row as written by the API, in any browser zone", async () => {
+    document.documentElement.lang = "en-US";
+    subscriptions = [
+      sub(1, {
+        next_transaction_date: "2030-02-10T00:00:00-0500",
+        end_date: "2030-06-15T00:00:00-0500",
+      }),
+    ];
+    const element = await mountSignedIn();
+    const row = rows(element)[0];
+    expect(textOf(row, "next-date-value")).toBe("2/10/2030");
+    expect(fieldOf(row, "next-date-value")!.getAttribute("datetime")).toBe(
+      "2030-02-10",
+    );
+    expect(textOf(row, "status")).toBe("Ends on 6/15/2030");
+  });
+
+  describe("with many subscriptions", () => {
+    const many = (
+      count: number,
+      extra: (n: number) => Record<string, unknown> = () => ({}),
+    ) => Array.from({ length: count }, (_, i) => sub(i + 1, extra(i + 1)));
+    const offsets = () => gets().map((request) => request.query.offset);
+
+    it("loads every page and sorts active ones first across all of them", async () => {
+      subscriptions = many(150, (n) => ({ is_active: n > 100 }));
+      const element = await mountSignedIn();
+      expect(offsets()).toEqual(["0", "100"]);
+      expect(gets().map((request) => request.query.limit)).toEqual([
+        "100",
+        "100",
+      ]);
+      expect(rows(element).length).toBe(150);
+      expect(textOf(rows(element)[0], "status")).toBe(L.subscriptionActive);
+      expect(textOf(rows(element)[49], "status")).toBe(L.subscriptionActive);
+      expect(textOf(rows(element)[50], "status")).toBe(L.subscriptionInactive);
+      expect(live(element)).toBe("");
+    });
+
+    it("stops at 300 subscriptions and says so", async () => {
+      subscriptions = many(350);
+      const element = await mountSignedIn();
+      expect(offsets()).toEqual(["0", "100", "200"]);
+      expect(rows(element).length).toBe(300);
+      expect(live(element)).toBe("Only the first 300 subscriptions are shown.");
+    });
+
+    it("stops after 10 requests when the server sends small pages", async () => {
+      subscriptions = many(200);
+      const normal = respond;
+      respond = (url, init) => {
+        if (idOf(url) === "/subscriptions") url.searchParams.set("limit", "10");
+        return normal(url, init);
+      };
+      const element = await mountSignedIn();
+      expect(gets().length).toBe(10);
+      expect(rows(element).length).toBe(100);
+      expect(live(element)).toBe("Only the first 100 subscriptions are shown.");
+    });
+
+    it("stops when a page comes back empty", async () => {
+      subscriptions = many(5);
+      const normal = respond;
+      respond = async (url, init) => {
+        const response = await normal(url, init);
+        if (idOf(url) !== "/subscriptions") return response;
+        const body = await response.json();
+        return json({ ...body, total_items: 50 });
+      };
+      const element = await mountSignedIn();
+      expect(gets().length).toBe(2);
+      expect(rows(element).length).toBe(5);
+    });
+
+    it("shows nothing and logs no error when disconnected between pages", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      subscriptions = many(150);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const normal = respond;
+      respond = async (url, init) => {
+        if (url.searchParams.get("offset") === "100") {
+          await gate;
+          if (init?.signal?.aborted) throw new DOMException("x", "AbortError");
+        }
+        return normal(url, init);
+      };
+      signedInSession();
+      const element = await mount();
+      await vi.waitFor(() => expect(gets().length).toBe(2));
+      const signal = fetchMock.mock.calls.filter(
+        ([url]) => new URL(String(url)).searchParams.get("offset") === "100",
+      )[0][1]?.signal;
+      element.remove();
+      expect(signal?.aborted).toBe(true);
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(rows(element).length).toBe(0);
+      expect(error).not.toHaveBeenCalled();
+    });
+
+    it("clears and hides when the session changes between pages", async () => {
+      subscriptions = many(150);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const normal = respond;
+      respond = async (url, init) => {
+        if (url.searchParams.get("offset") === "100") await gate;
+        return normal(url, init);
+      };
+      signedInSession();
+      const element = await mount();
+      await vi.waitFor(() => expect(gets().length).toBe(2));
+      wipeCookies();
+      signedInSession("other");
+      release();
+      await revealed(element);
+      expect(element.hidden).toBe(true);
+      expect(rows(element).length).toBe(0);
+    });
+
+    it("does not ask for a second page when the session changed after the first", async () => {
+      subscriptions = many(150);
+      const normal = respond;
+      respond = (url, init) => {
+        const response = normal(url, init);
+        if (url.searchParams.get("offset") === "0") {
+          wipeCookies();
+          signedInSession("other");
+        }
+        return response;
+      };
+      signedInSession();
+      const element = await mount();
+      await revealed(element);
+      expect(gets().length).toBe(1);
+      expect(element.hidden).toBe(true);
+      expect(rows(element).length).toBe(0);
+    });
   });
 
   it("lists active subscriptions before inactive ones, keeping the API order otherwise", async () => {
@@ -570,22 +729,20 @@ describe("foxy-astro-subscriptions: editing", () => {
     expect(element.querySelector("label[for]")).not.toBeNull();
   });
 
-  it("builds the date from the local calendar date, not a UTC slice", async () => {
-    // 2030-02-10T23:30:00-05:00 is 2030-02-11 in UTC.
-    subscriptions = [
-      sub(1, { next_transaction_date: "2030-02-10T23:30:00-05:00" }),
-    ];
-    portalSettings = settingsWith(undefined, true);
-    const element = await mountSignedIn();
-    await openEdit(element);
-    const local = new Date("2030-02-10T23:30:00-05:00");
-    const expected = [
-      local.getFullYear(),
-      String(local.getMonth() + 1).padStart(2, "0"),
-      String(local.getDate()).padStart(2, "0"),
-    ].join("-");
-    expect(nextDate(element).value).toBe(expected);
-  });
+  it.each([
+    ["2030-02-10T00:00:00-0500", "2030-02-10"],
+    ["2030-02-10T23:30:00-05:00", "2030-02-10"],
+    ["2030-02-10T23:30:00+09:00", "2030-02-10"],
+  ])(
+    "takes the calendar date of %s from the text, not from a time zone shift",
+    async (raw, expected) => {
+      subscriptions = [sub(1, { next_transaction_date: raw })];
+      portalSettings = settingsWith(undefined, true);
+      const element = await mountSignedIn();
+      await openEdit(element);
+      expect(nextDate(element).value).toBe(expected);
+    },
+  );
 
   it("has no frequency select when no frequency is allowed", async () => {
     portalSettings = settingsWith([], true);

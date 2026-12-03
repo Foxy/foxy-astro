@@ -16,5 +16,8 @@ export default getViteConfig({
   test: {
     name: "unit",
     include: ["src/**/*.test.ts"],
+    // A zone that is neither UTC nor the developer's, so date tests can tell
+    // local time from UTC and give the same result on every machine.
+    env: { TZ: "America/Los_Angeles" },
   },
 });

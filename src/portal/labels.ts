@@ -59,6 +59,7 @@ export const defaultLabels: Record<string, string> = {
   subscriptionsTitle: "Your subscriptions",
   noSubscriptions: "You have no subscriptions yet.",
   subscriptionsLoadFailed: "Your subscriptions could not be loaded. Try again.",
+  subscriptionsTruncated: "Only the first {count} subscriptions are shown.",
   subscriptionActive: "Active",
   subscriptionInactive: "Inactive",
   subscriptionEnds: "Ends on {date}",

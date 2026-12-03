@@ -1,5 +1,13 @@
 import { PortalError } from "../client/errors";
 import { FoxyElement, define } from "./base";
+import {
+  count,
+  formatDate,
+  formatTotal,
+  setLink,
+  text,
+  webUrl,
+} from "./format";
 
 const DEFAULT_PAGE_SIZE = 10;
 const MAX_PAGE_SIZE = 300;
@@ -18,30 +26,6 @@ interface Page {
   total_items?: unknown;
   returned_items?: unknown;
   _embedded?: { "fx:transactions"?: unknown };
-}
-
-/** A counter the API may send as a number or a numeric string. */
-function count(value: unknown): number {
-  const number = Number(value);
-  return Number.isNaN(number) ? 0 : number;
-}
-
-/** Text for a value, empty when it is missing. */
-function text(value: unknown): string {
-  return value === null || value === undefined ? "" : String(value);
-}
-
-/** The URL when it is a web address, otherwise null. */
-function webUrl(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:"
-      ? url.href
-      : null;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -241,7 +225,7 @@ export class FoxyOrders extends FoxyElement {
       const raw = text(order.transaction_date);
       const parsed = new Date(raw);
       if (raw && !Number.isNaN(parsed.getTime())) {
-        date.textContent = this.#formatDate(parsed, raw);
+        date.textContent = formatDate(parsed, raw);
         date.setAttribute("datetime", parsed.toISOString());
       } else {
         date.textContent = raw;
@@ -249,7 +233,9 @@ export class FoxyOrders extends FoxyElement {
     }
 
     const total = slot("total");
-    if (total) total.textContent = this.#formatTotal(order);
+    if (total) {
+      total.textContent = formatTotal(order.total_order, order.currency_code);
+    }
 
     const status = slot("status");
     if (status) {
@@ -257,58 +243,12 @@ export class FoxyOrders extends FoxyElement {
       if (!status.textContent) status.hidden = true;
     }
 
-    const receipt = slot("receipt");
-    if (receipt) {
-      const url = webUrl(order._links?.["fx:receipt"]?.href);
-      if (url) {
-        receipt.setAttribute("href", url);
-        if (receipt.hasAttribute("target")) {
-          (receipt as HTMLAnchorElement).relList.add("noopener");
-        }
-        if (!receipt.textContent?.trim()) {
-          receipt.textContent = this.labels.viewReceipt;
-        }
-      } else {
-        receipt.remove();
-      }
-    }
-    return row;
-  }
-
-  /** Formats with the page's language, or the default one if that is invalid. */
-  #intl<T>(make: (locale: string | undefined) => T): T | null {
-    const lang = document.documentElement.lang || undefined;
-    for (const locale of lang ? [lang, undefined] : [undefined]) {
-      try {
-        return make(locale);
-      } catch {
-        // Tries the next locale.
-      }
-    }
-    return null;
-  }
-
-  #formatDate(date: Date, fallback: string): string {
-    return (
-      this.#intl((locale) => new Intl.DateTimeFormat(locale).format(date)) ??
-      fallback
+    setLink(
+      slot("receipt"),
+      webUrl(order._links?.["fx:receipt"]?.href),
+      this.labels.viewReceipt,
     );
-  }
-
-  #formatTotal(order: Transaction): string {
-    const raw = order.total_order;
-    if (raw === null || raw === undefined || raw === "") return "";
-    const number = Number(raw);
-    if (Number.isNaN(number)) return text(raw);
-    const currency = text(order.currency_code);
-    const formatted = currency
-      ? this.#intl((locale) =>
-          new Intl.NumberFormat(locale, { style: "currency", currency }).format(
-            number,
-          ),
-        )
-      : null;
-    return formatted ?? String(number);
+    return row;
   }
 }
 
