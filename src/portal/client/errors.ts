@@ -1,0 +1,69 @@
+/** What went wrong, independent of the exact HTTP status. */
+export type PortalErrorCode =
+  | "unauthorized"
+  | "forbidden"
+  | "not_found"
+  | "rate_limited"
+  | "invalid"
+  | "network"
+  | "server";
+
+/** An error from the Customer API, or from reaching it. */
+export class PortalError extends Error {
+  /** HTTP status of the response, or `0` when no response arrived. */
+  status: number;
+  code: PortalErrorCode;
+  /** Messages for individual form fields, keyed by field name. */
+  fields: Record<string, string>;
+
+  constructor(
+    code: PortalErrorCode,
+    message: string,
+    status = 0,
+    fields: Record<string, string> = {},
+  ) {
+    super(message);
+    this.name = "PortalError";
+    this.code = code;
+    this.status = status;
+    this.fields = fields;
+  }
+}
+
+/** Maps an HTTP error response to an error code. */
+export function codeForResponse(response: Response): PortalErrorCode {
+  const { status } = response;
+  if (status === 429 || hasRetryAfter(response)) return "rate_limited";
+  if (status === 401) return "unauthorized";
+  if (status === 403) return "forbidden";
+  if (status === 404) return "not_found";
+  if (status >= 400 && status < 500) return "invalid";
+  return "server";
+}
+
+function hasRetryAfter(response: Response): boolean {
+  const value = response.headers.get("Retry-After");
+  return value !== null && value.trim() !== "";
+}
+
+/**
+ * Builds a `PortalError` from an error response. The message is the first
+ * `_embedded["fx:errors"][].message` in the body, when there is one.
+ */
+export async function errorFromResponse(
+  response: Response,
+): Promise<PortalError> {
+  let message = `Request failed with HTTP ${response.status}.`;
+  try {
+    const body = (await response.json()) as {
+      _embedded?: { "fx:errors"?: Array<{ message?: unknown }> };
+    };
+    const first = body?._embedded?.["fx:errors"]?.find(
+      (error) => typeof error?.message === "string" && error.message !== "",
+    );
+    if (first) message = first.message as string;
+  } catch {
+    // Not JSON: keep the generic message.
+  }
+  return new PortalError(codeForResponse(response), message, response.status);
+}
