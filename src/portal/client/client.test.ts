@@ -542,8 +542,35 @@ describe("signUp", () => {
     });
     expect(call(1).url).toBe(`${base}/authenticate`);
     expect(call(1).body).toEqual({ email: "a@example.com", password: "pw" });
-    expect(events.map((e) => e.type)).toEqual(["foxy:signin", "foxy:signup"]);
+    expect(events.map((e) => e.type)).toEqual(["foxy:signup", "foxy:signin"]);
+    expect(eventsNamed("foxy:signup")[0].detail).toBeNull();
   });
+
+  it.each([
+    ["401", () => apiError(401, "x"), { code: "unauthorized", status: 401 }],
+    ["500", () => apiError(500, "x"), { code: "server", status: 500 }],
+    [
+      "a network failure",
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      { code: "network" },
+    ],
+  ])(
+    "fires foxy:signup and flags the error when the sign-in after it fails with %s",
+    async (_name, failure, expected) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      fetchMock
+        .mockResolvedValueOnce(json({ success: true }))
+        .mockImplementationOnce(async () => failure());
+      const error = await client()
+        .signUp({ email: "a@example.com", password: "pw", captchaToken: "c" })
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(PortalError);
+      expect(error).toMatchObject({ accountCreated: true, ...expected });
+      expect(eventsNamed("foxy:signup")).toHaveLength(1);
+      expect(eventsNamed("foxy:signin")).toHaveLength(0);
+      expect(JSON.stringify(events.map((e) => e.detail))).not.toContain("pw");
+    },
+  );
 
   it("does not sign in when registration fails", async () => {
     fetchMock.mockResolvedValueOnce(

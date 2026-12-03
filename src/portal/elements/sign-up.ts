@@ -24,6 +24,7 @@ interface Hcaptcha {
   ): string;
   execute(id: string, options: { async: true }): Promise<{ response: string }>;
   reset?(id?: string): void;
+  remove?(id?: string): void;
 }
 
 interface Widget {
@@ -45,6 +46,9 @@ function loadedApi(): Hcaptcha | null {
     : null;
 }
 
+/** How long the script may take before the load counts as failed. */
+const LOAD_TIMEOUT_MS = 15_000;
+
 /** The load in progress, so that every element on the page shares one script. */
 let loading: Promise<Hcaptcha> | null = null;
 
@@ -56,7 +60,10 @@ function loadHcaptcha(): Promise<Hcaptcha> {
 
   const pending = new Promise<Hcaptcha>((resolve, reject) => {
     const script = document.createElement("script");
+    // A request that never answers must not hold a submit forever.
+    const timer = setTimeout(() => fail(), LOAD_TIMEOUT_MS);
     const fail = () => {
+      clearTimeout(timer);
       script.remove();
       reject(new CaptchaError("load"));
     };
@@ -65,8 +72,10 @@ function loadHcaptcha(): Promise<Hcaptcha> {
     script.addEventListener("error", fail);
     script.addEventListener("load", () => {
       const api = loadedApi();
-      if (api) resolve(api);
-      else fail();
+      if (api) {
+        clearTimeout(timer);
+        resolve(api);
+      } else fail();
     });
     document.head.append(script);
   });
@@ -107,6 +116,29 @@ export class FoxySignUp extends FoxyFormElement {
   #created = false;
   /** Set once navigation has started; the element then stays as it is. */
   #leaving = false;
+  /**
+   * Set when the account was created but the sign-in after it failed: the
+   * message to show in place of the form, which is not offered again.
+   */
+  #notice: string | null = null;
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    // The widget belongs to the page's captcha script: take it down with the
+    // element, and make a new one if the element comes back.
+    const widget = this.#widget;
+    this.#widget = null;
+    widget?.then(
+      ({ api, id }) => {
+        try {
+          api.remove?.(id);
+        } catch {
+          // Already gone.
+        }
+      },
+      () => {},
+    );
+  }
 
   protected override reveal(): void {
     // Stay as it is while leaving, so nothing flashes before the page changes.
@@ -119,11 +151,17 @@ export class FoxySignUp extends FoxyFormElement {
     while (this.flow) await this.flow;
     if (signal.aborted || this.#leaving) return;
     if (this.client.isSignedIn()) {
+      this.#notice = null;
       if (this.#created) this.#showDone();
       else this.#close();
       return;
     }
     this.#created = false;
+    if (this.#notice !== null) {
+      this.#close();
+      this.#showMessage(this.#notice);
+      return;
+    }
 
     let settings: PortalSettings;
     try {
@@ -329,7 +367,11 @@ export class FoxySignUp extends FoxyFormElement {
         if (!signal.aborted) this.#fail(error);
       } finally {
         // A token works once: get the widget ready for the next try.
-        widget?.api.reset?.(widget.id);
+        try {
+          widget?.api.reset?.(widget.id);
+        } catch {
+          // The widget was removed with the element.
+        }
       }
     };
   }
@@ -343,30 +385,43 @@ export class FoxySignUp extends FoxyFormElement {
       return;
     }
     if (error instanceof PortalError) {
+      if (error.accountCreated) {
+        // The account exists: asking again would only be refused. The
+        // sign-up form is done; the customer signs in instead.
+        this.#offer = null;
+        this.#notice =
+          error.code === "invalid" && error.status === 0
+            ? labels.cookiesBlocked
+            : labels.accountCreatedSignIn;
+        this.#showMessage(this.#notice);
+        return;
+      }
       if (error.code === "forbidden") {
-        const email = this.field<HTMLInputElement>("signup-email");
-        if (email) {
-          this.fieldError(email, labels.emailInUse);
-          email.focus();
-        }
-        this.announce(labels.emailInUse);
+        this.#reject("signup-email", labels.emailInUse);
         return;
       }
       if (error.status === 400) {
-        this.announce(labels.captchaFailed);
+        // The endpoint answers 400 for a failed check and for a body it
+        // refuses, an email address in particular.
+        this.#reject("signup-email", labels.captchaFailed);
         return;
       }
       if (error.code === "unauthorized") {
         this.announce(labels.signUpUnavailable);
         return;
       }
-      // Status 0: the account exists, but the browser would not keep the session.
-      if (error.code === "invalid" && error.status === 0) {
-        this.announce(labels.cookiesBlocked);
-        return;
-      }
     }
     this.announce(this.messageFor(error));
+  }
+
+  /** Shows `message` next to the named input, moves focus there and announces it. */
+  #reject(name: string, message: string): void {
+    const input = this.field<HTMLInputElement>(name);
+    if (input) {
+      this.fieldError(input, message);
+      input.focus();
+    }
+    this.announce(message);
   }
 }
 

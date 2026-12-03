@@ -15,6 +15,11 @@ export class PortalError extends Error {
   code: PortalErrorCode;
   /** Messages for individual form fields, keyed by field name. */
   fields: Record<string, string>;
+  /**
+   * Set on an error from the sign-in that follows a successful sign-up: the
+   * account exists, only the sign-in failed.
+   */
+  accountCreated = false;
 
   constructor(
     code: PortalErrorCode,

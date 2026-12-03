@@ -40,6 +40,8 @@ let hcaptcha: Hcaptcha;
 let settings: Settings;
 /** What the fake API answers to POST /sign_up. */
 let signUpResponse: () => Response | Promise<Response>;
+/** What the fake API answers to POST /authenticate. */
+let authenticateResponse: () => Response | Promise<Response>;
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -193,6 +195,19 @@ function fill(element: Element, values: Record<string, string> = {}) {
   $(element, "signup-confirm").value = all.confirm;
 }
 
+let stopEvents = new AbortController();
+
+/** The details of the events named `name` from now on. */
+function captureEvents(name: string) {
+  const seen: unknown[] = [];
+  document.addEventListener(
+    name,
+    (event) => seen.push((event as CustomEvent).detail),
+    { signal: stopEvents.signal },
+  );
+  return seen;
+}
+
 const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
 
 beforeAll(async () => {
@@ -200,12 +215,15 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  stopEvents = new AbortController();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   setUrl("/sign-up");
   base = `https://signup-${++baseCount}.example.com/s/customer`;
   settings = settingsWith();
   signUpResponse = () => json({});
+  authenticateResponse = () =>
+    json({ session_token: "token", jwt: "jwt", expires_in: 3600 });
   fetchMock = vi.fn<typeof fetch>(async (url) => {
     switch (path(url)) {
       case "/customer_portal_settings":
@@ -213,11 +231,7 @@ beforeEach(() => {
       case "/sign_up":
         return signUpResponse();
       case "/authenticate":
-        return json({
-          session_token: "token",
-          jwt: "jwt",
-          expires_in: 3600,
-        });
+        return authenticateResponse();
       default:
         return json({}, 404);
     }
@@ -234,6 +248,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  stopEvents.abort();
   document.body.replaceChildren();
   wipeCookies();
   vi.unstubAllGlobals();
@@ -711,9 +726,19 @@ describe("foxy-astro-sign-up: errors", () => {
     expect(hcaptcha.reset).toHaveBeenCalledWith("widget-1");
   });
 
-  it("announces captchaFailed on 400", async () => {
+  it("announces one label on 400 that covers a refused email and a failed check, next to the email", async () => {
     const element = await failWith(() => json({}, 400));
     await vi.waitFor(() => expect(live(element)).toBe(L.captchaFailed));
+    expect(L.captchaFailed).toMatch(/email/i);
+    expect(L.captchaFailed).toMatch(/security check/i);
+    expect($(element, "signup-email-error").textContent).toBe(L.captchaFailed);
+    expect($(element, "signup-email-error").hidden).toBe(false);
+    expect($(element, "signup-email").getAttribute("aria-invalid")).toBe(
+      "true",
+    );
+    expect(document.activeElement).toBe($(element, "signup-email"));
+    expect(hcaptcha.reset).toHaveBeenCalledWith("widget-1");
+    expect(button(element).disabled).toBe(false);
     expect(assign).not.toHaveBeenCalled();
   });
 
@@ -737,12 +762,16 @@ describe("foxy-astro-sign-up: errors", () => {
 
   it("announces cookiesBlocked when the browser does not keep the session after sign-up", async () => {
     vi.spyOn(document, "cookie", "set").mockImplementation(() => {});
+    const signups = captureEvents("foxy:signup");
     const element = await mount({ redirect: "/account" });
     await shown(element);
     fill(element);
     submit(element);
     await vi.waitFor(() => expect(live(element)).toBe(L.cookiesBlocked));
     expect(assign).not.toHaveBeenCalled();
+    // The account exists: the form is no longer offered, and the event fired.
+    expect(form(element).hidden).toBe(true);
+    expect(signups.length).toBe(1);
   });
 
   it("uses an overridden label", async () => {
@@ -848,6 +877,140 @@ describe("foxy-astro-sign-up: captcha script", () => {
     await vi.waitFor(() => expect(added.length).toBe(3));
     vi.stubGlobal("hcaptcha", hcaptcha);
     added[2].dispatchEvent(new Event("load"));
+    await vi.waitFor(() => expect(signUps().length).toBe(1));
+  });
+});
+
+describe("foxy-astro-sign-up: account created but sign-in failed", () => {
+  it.each([
+    ["401", () => json({}, 401)],
+    ["500", () => new Response("Internal Server Error", { status: 500 })],
+    [
+      "a network failure",
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ],
+  ])(
+    "after %s on the sign-in, says the account exists and offers no second sign-up",
+    async (_name, failure) => {
+      authenticateResponse = failure;
+      const signups = captureEvents("foxy:signup");
+      const element = await mount({ redirect: "/account" });
+      await shown(element);
+      fill(element);
+      submit(element);
+
+      await vi.waitFor(() =>
+        expect(live(element)).toBe(L.accountCreatedSignIn),
+      );
+      expect(L.accountCreatedSignIn).toMatch(/sign in/i);
+      expect(signups.length).toBe(1);
+      expect(element.hidden).toBe(false);
+      expect(form(element).hidden).toBe(true);
+      expect(assign).not.toHaveBeenCalled();
+      expect(button(element).disabled).toBe(false);
+
+      // Neither a second submit nor a later render offers the form again.
+      fill(element);
+      submit(element);
+      document.dispatchEvent(new CustomEvent("foxy:signout"));
+      await tick();
+      expect(signUps().length).toBe(1);
+      expect(form(element).hidden).toBe(true);
+      expect(live(element)).toBe(L.accountCreatedSignIn);
+    },
+  );
+});
+
+describe("foxy-astro-sign-up: disconnect", () => {
+  it("shows nothing when the settings arrive after the element was removed", async () => {
+    let answer!: () => void;
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = () => resolve(json(settings));
+        }),
+    );
+    const element = await mount({ redirect: "/account" });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    element.remove();
+    answer();
+    await tick();
+    expect(element.hidden).toBe(true);
+    expect(hcaptcha.render).not.toHaveBeenCalled();
+    expect(signUps()).toEqual([]);
+  });
+
+  it("removes the widget on disconnect and renders one live widget on reconnect, with one script", async () => {
+    vi.unstubAllGlobals();
+    const added: HTMLScriptElement[] = [];
+    vi.spyOn(document.head, "append").mockImplementation(((
+      ...nodes: Array<Node | string>
+    ) => {
+      for (const node of nodes) {
+        if (node instanceof HTMLScriptElement) added.push(node);
+      }
+    }) as typeof document.head.append);
+    const api = {
+      ...hcaptcha,
+      remove: vi.fn<(id?: string) => void>(),
+    };
+    api.render.mockReturnValueOnce("widget-1").mockReturnValueOnce("widget-2");
+
+    const element = await mount({ redirect: "/account" });
+    await vi.waitFor(() => expect(added.length).toBe(1));
+    vi.stubGlobal("hcaptcha", api);
+    added[0].dispatchEvent(new Event("load"));
+    await vi.waitFor(() => expect(api.render).toHaveBeenCalledTimes(1));
+
+    element.remove();
+    await vi.waitFor(() => expect(api.remove).toHaveBeenCalledWith("widget-1"));
+    document.body.append(element);
+    await vi.waitFor(() => expect(api.render).toHaveBeenCalledTimes(2));
+    expect(api.remove).toHaveBeenCalledTimes(1);
+    expect(added.length).toBe(1);
+
+    fill(element);
+    submit(element);
+    await vi.waitFor(() => expect(signUps().length).toBe(1));
+    expect(api.execute).toHaveBeenCalledWith("widget-2", { async: true });
+  });
+});
+
+describe("foxy-astro-sign-up: captcha script that never answers", () => {
+  it("gives up after 15 seconds, frees the form and tries a new script on the next submit", async () => {
+    vi.unstubAllGlobals();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(NOW);
+    const added: HTMLScriptElement[] = [];
+    vi.spyOn(document.head, "append").mockImplementation(((
+      ...nodes: Array<Node | string>
+    ) => {
+      for (const node of nodes) {
+        if (node instanceof HTMLScriptElement) added.push(node);
+      }
+    }) as typeof document.head.append);
+
+    const element = await mount({ redirect: "/account" });
+    await vi.waitFor(() => expect(added.length).toBe(1));
+    fill(element);
+    submit(element);
+    await vi.waitFor(() => expect(button(element).disabled).toBe(true));
+
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(button(element).disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(1_100);
+    await vi.waitFor(() => expect(live(element)).toBe(L.captchaLoadFailed));
+    expect(button(element).disabled).toBe(false);
+    expect(signUps()).toEqual([]);
+
+    // A later submit starts a new load instead of waiting on the dead one.
+    fill(element);
+    submit(element);
+    await vi.waitFor(() => expect(added.length).toBe(2));
+    vi.stubGlobal("hcaptcha", hcaptcha);
+    added[1].dispatchEvent(new Event("load"));
     await vi.waitFor(() => expect(signUps().length).toBe(1));
   });
 });

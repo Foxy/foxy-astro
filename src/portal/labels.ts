@@ -40,8 +40,10 @@ export const defaultLabels: Record<string, string> = {
   termsLink: "Read the terms of service",
   termsRequired: "Accept the terms of service to continue.",
   accountCreated: "Your account has been created and you are signed in.",
+  accountCreatedSignIn: "Your account was created. Sign in to continue.",
   emailInUse: "An account with this email address already exists.",
-  captchaFailed: "The security check failed. Try again.",
+  captchaFailed:
+    "We couldn't create your account. Check your email address, then try the security check again.",
   captchaLoadFailed:
     "The security check could not be loaded. Check your connection and try again.",
   signUpUnavailable: "Sign-up is not available right now.",

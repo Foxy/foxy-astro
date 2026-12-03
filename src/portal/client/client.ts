@@ -321,8 +321,14 @@ class Client implements PortalClient {
         verification: { type: "hcaptcha", token: captchaToken },
       },
     });
-    await this.signIn(email, password);
+    // The account exists from here on, whatever the sign-in does.
     emit("foxy:signup");
+    try {
+      await this.signIn(email, password);
+    } catch (error) {
+      if (error instanceof PortalError) error.accountCreated = true;
+      throw error;
+    }
   }
 
   async requestPasswordReset(email: string): Promise<void> {
