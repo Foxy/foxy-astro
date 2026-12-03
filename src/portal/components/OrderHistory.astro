@@ -3,7 +3,7 @@ import { baseFor } from "../client/client";
 import { mergeLabels } from "../labels";
 
 interface Props {
-  /** Orders to load per request. Defaults to 10. */
+  /** Orders to load per request. Defaults to 10; values are kept between 1 and 300. */
   pageSize?: number;
   /** Store domain such as `shop.example.com`. Defaults to `PUBLIC_FOXY_STORE_DOMAIN`. */
   store?: string;
@@ -43,7 +43,7 @@ const l = mergeLabels(labels);
     {l.loadMore}
   </button>
 
-  {/* A row template passed in the "row" slot comes first, so it wins. */}
+  {/* A template passed in the "row" slot comes first, so it wins. Its row must be an <li>, because the rows container is a <ul>. */}
   <div data-foxy="custom-row" hidden>
     <slot name="row" />
   </div>

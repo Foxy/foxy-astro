@@ -493,6 +493,126 @@ describe("foxy-astro-orders: signed out and failures", () => {
     expect(fieldOf(rows(element)[0], "id")!.textContent).toBe("777");
   });
 
+  it("clears everything instead of loading more when another customer signed in elsewhere", async () => {
+    orders = Array.from({ length: 12 }, (_, i) => order(i + 1));
+    const element = await mountSignedIn({ pageSize: 10 });
+    expect(rows(element).length).toBe(10);
+    // Another tab signs someone else in: no event reaches this document.
+    wipeCookies();
+    signedInSession("other");
+    $(element, "more").click();
+    await vi.waitFor(() => expect(element.hidden).toBe(true));
+    expect(rows(element).length).toBe(0);
+    expect(queries().length).toBe(1);
+    expect(($(element, "more") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("clears everything when the session ends elsewhere while a page is loading", async () => {
+    orders = Array.from({ length: 12 }, (_, i) => order(i + 1));
+    const element = await mountSignedIn({ pageSize: 10 });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    respond = async (url) => {
+      await gate;
+      return json(page(url));
+    };
+    $(element, "more").click();
+    await vi.waitFor(() => expect(queries().length).toBe(2));
+    wipeCookies();
+    release();
+    await vi.waitFor(() => expect(element.hidden).toBe(true));
+    expect(rows(element).length).toBe(0);
+    expect(($(element, "more") as HTMLButtonElement).disabled).toBe(false);
+    expect($(element, "more").hidden).toBe(true);
+  });
+
+  it("appends nothing and leaves no stuck button when the customer signs out during a page", async () => {
+    orders = Array.from({ length: 12 }, (_, i) => order(i + 1));
+    const element = await mountSignedIn({ pageSize: 10 });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    respond = async (url) => {
+      await gate;
+      return json(page(url));
+    };
+    $(element, "more").click();
+    await vi.waitFor(() => expect(queries().length).toBe(2));
+    wipeCookies();
+    document.dispatchEvent(new Event("foxy:signout"));
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(rows(element).length).toBe(0);
+    expect(element.hidden).toBe(true);
+    expect(($(element, "more") as HTMLButtonElement).disabled).toBe(false);
+
+    // Signing in again works: nothing is stuck.
+    respond = (url) => json(page(url));
+    signedInSession("again");
+    document.dispatchEvent(new Event("foxy:signin"));
+    await vi.waitFor(() => expect(rows(element).length).toBe(10));
+  });
+
+  it("ignores a click on the button while it is hidden", async () => {
+    const element = await mountSignedIn({ pageSize: 10 });
+    expect($(element, "more").hidden).toBe(true);
+    $(element, "more").dispatchEvent(
+      new MouseEvent("click", { bubbles: true }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(queries().length).toBe(1);
+  });
+
+  it("ignores a click during the first load", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    respond = async (url) => {
+      await gate;
+      return json(page(url));
+    };
+    signedInSession();
+    const element = await mount();
+    await vi.waitFor(() => expect(queries().length).toBe(1));
+    const more = $(element, "more");
+    more.hidden = false;
+    more.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(queries().length).toBe(1);
+    release();
+    await revealed(element);
+  });
+
+  it("formats with the default locale when the page language is invalid", async () => {
+    document.documentElement.lang = "not a language!!";
+    const element = await mountSignedIn();
+    const first = rows(element)[0];
+    expect(fieldOf(first, "total")!.textContent).toContain("12.5");
+    expect(fieldOf(first, "total")!.textContent).not.toBe("12.5");
+    expect(fieldOf(first, "date")!.textContent).toMatch(/2029|15/);
+    expect(fieldOf(first, "date")!.textContent).not.toBe(
+      "2029-12-15T10:30:00-08:00",
+    );
+  });
+
+  it("hides the status when it is empty", async () => {
+    orders = [order(1, { status: "" }), order(2)];
+    const element = await mountSignedIn();
+    const [first, second] = rows(element);
+    expect(fieldOf(first, "status")!.hidden).toBe(true);
+    expect(fieldOf(second, "status")!.hidden).toBe(false);
+  });
+
+  it("adds rel noopener to a receipt link that has a target", async () => {
+    const element = await mountSignedIn(
+      {},
+      {
+        row: '<template data-foxy="row"><li><a data-foxy-field="receipt" target="_blank">r</a></li></template>',
+      },
+    );
+    const link = fieldOf(rows(element)[0], "receipt")!;
+    expect(link.getAttribute("rel")).toContain("noopener");
+    expect(link.textContent).toBe("r");
+  });
+
   it("announces the load-failure label and shows no rows when the first load fails", async () => {
     respond = () =>
       json({ _embedded: { "fx:errors": [{ message: "x" }] } }, 500);

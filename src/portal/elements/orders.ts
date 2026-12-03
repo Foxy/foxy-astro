@@ -52,7 +52,10 @@ function webUrl(value: unknown): string | null {
 export class FoxyOrders extends FoxyElement {
   /** Orders shown so far, which is where the next page starts. */
   #offset = 0;
+  /** True while a request is in flight, the first page included. */
   #loading = false;
+  /** Names the session whose orders are on screen. */
+  #key: string | null = null;
   /** Signal of the render run whose rows are on screen. */
   #runSignal: AbortSignal | null = null;
   /** The connection the click listener is bound to. */
@@ -66,8 +69,9 @@ export class FoxyOrders extends FoxyElement {
     this.addEventListener(
       "click",
       (event) => {
-        const target = event.target as Element | null;
-        if (target?.closest?.('[data-foxy="more"]')) void this.#more();
+        const more = this.field("more");
+        const target = event.target as Node | null;
+        if (more && target && more.contains(target)) void this.#more();
       },
       { signal },
     );
@@ -79,11 +83,19 @@ export class FoxyOrders extends FoxyElement {
     this.#clear();
     this.#runSignal = signal;
     this.#offset = 0;
-    this.#loading = false;
+    this.#loading = true;
+    this.#key = null;
     if (!this.client.isSignedIn()) {
-      this.hidden = true;
+      this.#expire();
       return;
     }
+    const key = await this.client.sessionKey();
+    if (signal.aborted) return;
+    if (!key) {
+      this.#expire();
+      return;
+    }
+    this.#key = key;
 
     let page: Page;
     try {
@@ -91,17 +103,33 @@ export class FoxyOrders extends FoxyElement {
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof PortalError && error.code === "unauthorized") {
-        this.hidden = true;
+        this.#expire();
         return;
       }
       if (!(error instanceof PortalError)) console.error(error);
+      this.#loading = false;
       this.hidden = false;
       this.announce(this.labels.ordersLoadFailed);
       return;
     }
-    if (signal.aborted || !this.client.isSignedIn()) return;
+    if (signal.aborted) return;
+    // The session may have changed in another tab while the request ran.
+    if ((await this.client.sessionKey()) !== key) {
+      if (!signal.aborted) this.#expire();
+      return;
+    }
+    if (signal.aborted) return;
+    this.#loading = false;
     this.#append(page);
     this.hidden = false;
+  }
+
+  /** Clears everything on screen and hides the element. */
+  #expire(): void {
+    this.#clear();
+    this.#loading = false;
+    this.#key = null;
+    this.hidden = true;
   }
 
   #fetch(signal: AbortSignal): Promise<Page> {
@@ -111,36 +139,54 @@ export class FoxyOrders extends FoxyElement {
         offset: String(this.#offset),
         order: "transaction_date desc",
       },
+      // A cached page could disagree with the pages fetched around it.
+      fresh: true,
       signal,
     });
   }
 
   #pageSize(): number {
     const size = Math.floor(Number(this.getAttribute("page-size")));
-    return size >= 1 ? Math.min(size, MAX_PAGE_SIZE) : DEFAULT_PAGE_SIZE;
+    if (Number.isNaN(size)) return DEFAULT_PAGE_SIZE;
+    return Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
   }
 
   async #more(): Promise<void> {
     const signal = this.#runSignal;
-    if (this.#loading || !signal || signal.aborted) return;
-    if (!this.client.isSignedIn()) return;
-    this.#loading = true;
     const button = this.field<HTMLButtonElement>("more");
-    if (button) button.disabled = true;
+    if (this.#loading || !signal || signal.aborted) return;
+    // Nothing more to load while the button is hidden.
+    if (!button || button.hidden) return;
+    this.#loading = true;
+    button.disabled = true;
     this.announce("");
+    const key = this.#key;
     try {
+      if ((await this.client.sessionKey()) !== key) {
+        if (!signal.aborted) this.#expire();
+        return;
+      }
       const page = await this.#fetch(signal);
-      if (signal.aborted || !this.client.isSignedIn()) return;
+      if (signal.aborted) return;
+      if ((await this.client.sessionKey()) !== key) {
+        if (!signal.aborted) this.#expire();
+        return;
+      }
+      if (signal.aborted) return;
       this.#append(page);
     } catch (error) {
       if (signal.aborted) return;
+      if (error instanceof PortalError && error.code === "unauthorized") {
+        this.#expire();
+        return;
+      }
       if (!(error instanceof PortalError)) console.error(error);
       this.announce(this.labels.ordersLoadFailed);
     }
     // An aborted run leaves the state to the render that aborted it.
     if (signal.aborted) return;
     this.#loading = false;
-    if (button) button.disabled = false;
+    button.disabled = false;
   }
 
   /** Removes every row and hides the empty state and the button. */
@@ -206,13 +252,19 @@ export class FoxyOrders extends FoxyElement {
     if (total) total.textContent = this.#formatTotal(order);
 
     const status = slot("status");
-    if (status) status.textContent = text(order.status);
+    if (status) {
+      status.textContent = text(order.status);
+      if (!status.textContent) status.hidden = true;
+    }
 
     const receipt = slot("receipt");
     if (receipt) {
       const url = webUrl(order._links?.["fx:receipt"]?.href);
       if (url) {
         receipt.setAttribute("href", url);
+        if (receipt.hasAttribute("target")) {
+          (receipt as HTMLAnchorElement).relList.add("noopener");
+        }
         if (!receipt.textContent?.trim()) {
           receipt.textContent = this.labels.viewReceipt;
         }
@@ -223,14 +275,24 @@ export class FoxyOrders extends FoxyElement {
     return row;
   }
 
-  #formatDate(date: Date, fallback: string): string {
-    try {
-      return new Intl.DateTimeFormat(
-        document.documentElement.lang || undefined,
-      ).format(date);
-    } catch {
-      return fallback;
+  /** Formats with the page's language, or the default one if that is invalid. */
+  #intl<T>(make: (locale: string | undefined) => T): T | null {
+    const lang = document.documentElement.lang || undefined;
+    for (const locale of lang ? [lang, undefined] : [undefined]) {
+      try {
+        return make(locale);
+      } catch {
+        // Tries the next locale.
+      }
     }
+    return null;
+  }
+
+  #formatDate(date: Date, fallback: string): string {
+    return (
+      this.#intl((locale) => new Intl.DateTimeFormat(locale).format(date)) ??
+      fallback
+    );
   }
 
   #formatTotal(order: Transaction): string {
@@ -239,20 +301,14 @@ export class FoxyOrders extends FoxyElement {
     const number = Number(raw);
     if (Number.isNaN(number)) return text(raw);
     const currency = text(order.currency_code);
-    if (currency) {
-      try {
-        return new Intl.NumberFormat(
-          document.documentElement.lang || undefined,
-          {
-            style: "currency",
-            currency,
-          },
-        ).format(number);
-      } catch {
-        // Falls through to the plain number.
-      }
-    }
-    return String(number);
+    const formatted = currency
+      ? this.#intl((locale) =>
+          new Intl.NumberFormat(locale, { style: "currency", currency }).format(
+            number,
+          ),
+        )
+      : null;
+    return formatted ?? String(number);
   }
 }
 
