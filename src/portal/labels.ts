@@ -38,6 +38,10 @@ export const defaultLabels: Record<string, string> = {
   lastName: "Last name",
   saveProfile: "Save changes",
   profileSaved: "Your changes have been saved.",
+  profileNotSaved:
+    "Your changes could not be saved. Check the fields and try again.",
+  passwordNotChanged:
+    "Your password could not be changed. Check the fields and try again.",
   nothingToSave: "There is nothing to change.",
   emailChangeHint: "To change your email, also enter your current password.",
   currentPassword: "Current password",
@@ -49,6 +53,8 @@ export const defaultLabels: Record<string, string> = {
   emailTooLong: "Use at most 100 characters.",
   currentPasswordRequired: "Enter your current password.",
   currentPasswordWrong: "The current password is incorrect.",
+  emailNotAccepted:
+    "This email address can't be used. It may be invalid or already in use.",
   emailRequired: "Enter your email address.",
   emailInvalid: "Enter a valid email address.",
   passwordRequired: "Enter a password.",

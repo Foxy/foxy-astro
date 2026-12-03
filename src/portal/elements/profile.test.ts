@@ -48,9 +48,14 @@ function writes() {
   return requests().filter((request) => request.method !== "GET");
 }
 
-function signedInSession() {
+function signedInSession(token = "t") {
   writeSession(
-    { sessionToken: "t", jwt: "j", start: NOW.toISOString(), expiresIn: 3600 },
+    {
+      sessionToken: token,
+      jwt: "j",
+      start: NOW.toISOString(),
+      expiresIn: 3600,
+    },
     document,
     NOW,
   );
@@ -311,6 +316,68 @@ describe("foxy-astro-profile: showing the customer", () => {
     element.remove();
     expect(seen?.aborted).toBe(true);
   });
+
+  it("does not show a customer whose GET resolves after sign-out", async () => {
+    let finish!: () => void;
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = () => resolve(json(customer));
+        }),
+    );
+    signedInSession();
+    const element = await mount();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    wipeCookies();
+    document.dispatchEvent(new Event("foxy:signout"));
+    await vi.waitFor(() => expect(element.hidden).toBe(true));
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(element.hidden).toBe(true);
+    for (const input of element.querySelectorAll("input")) {
+      expect(input.value).toBe("");
+    }
+    expect($(element, "summary-name").textContent).toBe("");
+    expect($(element, "summary-email").textContent).toBe("");
+  });
+
+  it("does not let a slow GET for one customer overwrite the next customer", async () => {
+    const finishers: Array<() => void> = [];
+    const people = [
+      { first_name: "Ada", last_name: "A", email: "a@example.com" },
+      { first_name: "Bo", last_name: "B", email: "b@example.com" },
+    ];
+    let call = 0;
+    fetchMock.mockImplementation(() => {
+      const person = people[call++];
+      // The first customer's answer is held back; the second's is immediate.
+      if (person === people[0]) {
+        return new Promise<Response>((resolve) =>
+          finishers.push(() => resolve(json(person))),
+        );
+      }
+      return Promise.resolve(json(person));
+    });
+    signedInSession("token-a");
+    const element = await mount();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    wipeCookies();
+    document.dispatchEvent(new Event("foxy:signout"));
+    signedInSession("token-b");
+    document.dispatchEvent(new Event("foxy:signin"));
+    await vi.waitFor(() =>
+      expect($(element, "email").value).toBe("b@example.com"),
+    );
+
+    finishers[0]();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect($(element, "email").value).toBe("b@example.com");
+    expect($(element, "first-name").value).toBe("Bo");
+    expect($(element, "summary-email").textContent).toBe("b@example.com");
+  });
 });
 
 describe("foxy-astro-profile: saving the profile", () => {
@@ -499,6 +566,45 @@ describe("foxy-astro-profile: saving the profile", () => {
     expect(live(element)).toBe("");
     expect($(element, "first-name").value).toBe("Augusta");
   });
+
+  it("shows emailNotAccepted when the API refuses a new email", async () => {
+    const element = await mountSignedIn();
+    fetchMock.mockImplementation(async () => apiError(400));
+    $(element, "email").value = "taken@example.com";
+    $(element, "profile-password").value = "old-password";
+    submit(element, "profile");
+    await vi.waitFor(() =>
+      expect(errorOf(element, "email").textContent).toBe(L.emailNotAccepted),
+    );
+    expect(live(element)).toBe(L.emailNotAccepted);
+  });
+
+  it("shows a neutral message when the API refuses a name-only change", async () => {
+    const element = await mountSignedIn();
+    fetchMock.mockImplementation(async () => apiError(400));
+    $(element, "first-name").value = "Augusta";
+    submit(element, "profile");
+    await vi.waitFor(() => expect(live(element)).toBe(L.profileNotSaved));
+  });
+
+  it("does not blame the password for a 403 on a request without one", async () => {
+    const element = await mountSignedIn();
+    fetchMock.mockImplementation(async () => apiError(403));
+    $(element, "first-name").value = "Augusta";
+    submit(element, "profile");
+    await vi.waitFor(() => expect(live(element)).toBe(L.serverError));
+    expect(errorOf(element, "profile-password").hidden).toBe(true);
+  });
+
+  it("uses the shared helpers' messages for a dropped connection", async () => {
+    const element = await mountSignedIn();
+    fetchMock.mockImplementation(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    $(element, "first-name").value = "Augusta";
+    submit(element, "profile");
+    await vi.waitFor(() => expect(live(element)).toBe(L.networkError));
+  });
 });
 
 describe("foxy-astro-profile: changing the password", () => {
@@ -532,6 +638,14 @@ describe("foxy-astro-profile: changing the password", () => {
     expect(errorOf(element, "current-password").hidden).toBe(false);
     expect(live(element)).toBe(L.currentPasswordWrong);
     for (const input of passwordInputs(element)) expect(input.value).toBe("");
+  });
+
+  it("shows a neutral message when the API refuses the new password", async () => {
+    const element = await mountSignedIn();
+    fetchMock.mockImplementation(async () => apiError(400));
+    fillPasswords(element);
+    submit(element, "password");
+    await vi.waitFor(() => expect(live(element)).toBe(L.passwordNotChanged));
   });
 
   it("shows tooManyAttempts for a 429", async () => {

@@ -1,25 +1,21 @@
 import { PortalError } from "../client/errors";
 import type { Customer } from "../client/types";
-import { FoxyElement, define } from "./base";
+import { define } from "./base";
+import {
+  FoxyFormElement,
+  MAX_PASSWORD_LENGTH,
+  passwordRule,
+  type Task,
+} from "./form";
 
 const MAX_NAME_LENGTH = 50;
 const MAX_EMAIL_LENGTH = 100;
-const MAX_PASSWORD_LENGTH = 50;
 
 type Form = "profile" | "password";
-/** A validated submit, ready to send. Gets the signal of its connection. */
-type Task = (signal: AbortSignal) => Promise<void>;
-type Rule = [input: HTMLInputElement, labelKey: string | null];
 interface Saved {
   first_name: string;
   last_name: string;
   email: string;
-}
-
-function passwordRule(value: string): string | null {
-  if (!value) return "passwordRequired";
-  if (value.length > MAX_PASSWORD_LENGTH) return "passwordTooLong";
-  return null;
 }
 
 /**
@@ -27,32 +23,15 @@ function passwordRule(value: string): string | null {
  * form to change the password. Both forms are in the page's HTML; this
  * element fills them in and sends them. Nothing is shown when signed out.
  */
-export class FoxyProfile extends FoxyElement {
+export class FoxyProfile extends FoxyFormElement {
+  protected readonly forms = ["profile", "password"] as const;
   /** The values last read from the API, to send only what changed. */
   #saved: Saved = { first_name: "", last_name: "", email: "" };
-  /** The submit in progress. Renders wait for it, so they cannot act mid-flow. */
-  #flow: Promise<void> | null = null;
-
-  constructor() {
-    super();
-    this.addEventListener("submit", (event) => {
-      const form =
-        event.target instanceof Element ? event.target.closest("form") : null;
-      const name = form?.getAttribute("data-foxy-form");
-      if (name !== "profile" && name !== "password") return;
-      // Never let the browser submit the form, which would send the
-      // passwords to the page's own URL.
-      event.preventDefault();
-      // Write requests are deliberately not aborted on disconnect: aborting a
-      // PATCH does not undo it. Their results are ignored instead.
-      this.#submit(name);
-    });
-  }
 
   protected async render(): Promise<void> {
     const signal = this.signal;
     // A submit in progress decides what comes next; look again once it is done.
-    while (this.#flow) await this.#flow;
+    while (this.flow) await this.flow;
     if (signal.aborted) return;
     if (!this.client.isSignedIn()) {
       this.#signedOut();
@@ -71,7 +50,8 @@ export class FoxyProfile extends FoxyElement {
       this.#loadFailed(error);
       return;
     }
-    if (signal.aborted || this.#flow) return;
+    // A sign-out or another sign-in may have come while the GET was pending.
+    if (signal.aborted || this.flow || !this.client.isSignedIn()) return;
     this.#fill(customer);
     this.hidden = false;
     const content = this.field<HTMLElement>("content");
@@ -84,7 +64,7 @@ export class FoxyProfile extends FoxyElement {
     this.#saved = { first_name: "", last_name: "", email: "" };
     for (const input of this.querySelectorAll<HTMLInputElement>("input")) {
       input.value = "";
-      this.#fieldError(input, "");
+      this.fieldError(input, "");
     }
     for (const name of ["summary-name", "summary-email"]) {
       const node = this.field<HTMLElement>(name);
@@ -99,7 +79,7 @@ export class FoxyProfile extends FoxyElement {
     const content = this.field<HTMLElement>("content");
     if (content) content.hidden = true;
     this.hidden = false;
-    this.announce(this.#messageFor(error));
+    this.announce(this.messageFor(error));
   }
 
   #fill(customer: Partial<Customer>): void {
@@ -128,17 +108,9 @@ export class FoxyProfile extends FoxyElement {
     if (email) email.textContent = saved.email;
   }
 
-  #submit(name: Form): void {
-    if (this.#flow || !this.client || !this.isConnected) return;
+  protected override taskFor(name: string): Task | null {
     this.announce("");
-    const task = name === "profile" ? this.#saveProfile() : this.#password();
-    if (!task) return;
-    this.#setBusy(true);
-    const flow = task(this.signal).finally(() => {
-      this.#flow = null;
-      this.#setBusy(false);
-    });
-    this.#flow = flow;
+    return name === "profile" ? this.#saveProfile() : this.#password();
   }
 
   #saveProfile(): Task | null {
@@ -165,7 +137,7 @@ export class FoxyProfile extends FoxyElement {
         : !/^\S+@\S+$/.test(values.email)
           ? "emailInvalid"
           : null;
-    const valid = this.#check([
+    const valid = this.check([
       [
         first,
         values.first_name.length > MAX_NAME_LENGTH ? "nameTooLong" : null,
@@ -204,7 +176,7 @@ export class FoxyProfile extends FoxyElement {
           // The change is saved; show what was sent if it cannot be read back.
           saved = { ...this.#saved, ...body };
         }
-        if (signal.aborted) return;
+        if (signal.aborted || !this.client.isSignedIn()) return;
         this.#fill(saved);
         this.announce(this.labels.profileSaved);
       } catch (error) {
@@ -240,7 +212,7 @@ export class FoxyProfile extends FoxyElement {
         ? "passwordTooLong"
         : null;
     if (
-      !this.#check([
+      !this.check([
         [current, currentRule],
         [next, nextRule],
         [confirm, confirmRule],
@@ -260,82 +232,45 @@ export class FoxyProfile extends FoxyElement {
   }
 
   /**
-   * Shows each rule's message next to its input. Focuses the first invalid
-   * input and announces its message. Returns whether every rule passed.
+   * Shows why a submit failed. `body` is what the profile form sent; a
+   * password change always carries the current password.
    */
-  #check(rules: Rule[]): boolean {
-    let first: [HTMLInputElement, string] | null = null;
-    for (const [input, key] of rules) {
-      const message = key ? (this.labels[key] ?? key) : "";
-      this.#fieldError(input, message);
-      if (message && !first) first = [input, message];
-    }
-    if (!first) return true;
-    first[0].focus();
-    this.announce(first[1]);
-    return false;
-  }
-
-  #fieldError(input: HTMLInputElement, message: string): void {
-    if (message) input.setAttribute("aria-invalid", "true");
-    else input.removeAttribute("aria-invalid");
-    const name = input.getAttribute("data-foxy");
-    const error = name ? this.field<HTMLElement>(`${name}-error`) : null;
-    if (error) {
-      error.textContent = message;
-      error.hidden = !message;
-    }
-  }
-
-  #setBusy(busy: boolean): void {
-    for (const button of this.querySelectorAll("button")) {
-      button.disabled = busy;
-    }
-  }
-
   #fail(error: unknown, form: Form, body?: Record<string, string>): void {
     if (error instanceof PortalError) {
-      const field =
-        form === "profile"
-          ? (this.field<HTMLInputElement>("profile-password") ?? null)
-          : (this.field<HTMLInputElement>("current-password") ?? null);
-      if (error.code === "forbidden" && field) {
-        const message = this.labels.currentPasswordWrong;
-        this.#fieldError(field, message);
-        field.focus();
-        this.announce(message);
+      const sentPassword =
+        form === "password" || body?.password_old !== undefined;
+      if (error.code === "forbidden" && sentPassword) {
+        this.#reject(
+          form === "profile" ? "profile-password" : "current-password",
+          "currentPasswordWrong",
+        );
         return;
       }
-      const email = this.field<HTMLInputElement>("email");
-      if (error.code === "invalid" && body && "email" in body && email) {
-        const message = this.labels.emailInvalid;
-        this.#fieldError(email, message);
-        email.focus();
-        this.announce(message);
+      if (error.code === "invalid") {
+        if (form === "profile" && body && "email" in body) {
+          this.#reject("email", "emailNotAccepted");
+        } else {
+          this.announce(
+            this.labels[
+              form === "profile" ? "profileNotSaved" : "passwordNotChanged"
+            ],
+          );
+        }
         return;
       }
     }
-    this.announce(this.#messageFor(error));
+    this.announce(this.messageFor(error));
   }
 
-  #messageFor(error: unknown): string {
-    const labels = this.labels;
-    if (!(error instanceof PortalError)) {
-      console.error(error);
-      return labels.serverError;
+  /** Shows the label's text next to the named input and moves focus there. */
+  #reject(name: string, labelKey: string): void {
+    const message = this.labels[labelKey];
+    const input = this.field<HTMLInputElement>(name);
+    if (input) {
+      this.fieldError(input, message);
+      input.focus();
     }
-    switch (error.code) {
-      case "rate_limited":
-        return labels.tooManyAttempts;
-      case "network":
-        return labels.networkError;
-      case "unauthorized":
-        return labels.sessionEnded;
-      default:
-        // The API also answers a hit rate limit with a plain server error,
-        // which is why this label asks the customer to wait after several tries.
-        return labels.serverError;
-    }
+    this.announce(message);
   }
 }
 

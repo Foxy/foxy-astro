@@ -11,14 +11,24 @@ const REFRESH_EVENTS = ["foxy:signin", "foxy:signout"];
 export abstract class FoxyElement extends HTMLElement {
   protected client!: PortalClient;
   protected labels: Record<string, string> = mergeLabels();
-  /** Aborted when the element is disconnected; a reconnect gets a fresh one. */
-  protected signal!: AbortSignal;
-  /** The signal of the connection. */
-  protected get connectionSignal(): AbortSignal {
-    return this.signal;
+  /**
+   * Aborted when the element is disconnected; a reconnect gets a fresh one.
+   * For work that must outlive a re-render, such as a form submit.
+   */
+  protected connectionSignal!: AbortSignal;
+
+  /**
+   * The signal of the render run being started: aborted when a newer run
+   * starts (a sign-in or sign-out) and when the element is disconnected.
+   * `render` takes it at its top and must keep using that one after every
+   * `await`; reading it later returns the signal of a newer run.
+   */
+  protected get signal(): AbortSignal {
+    return this.#runController!.signal;
   }
 
   #controller: AbortController | null = null;
+  #runController: AbortController | null = null;
   /** Number of renders started, to tell the latest one apart. */
   #runs = 0;
 
@@ -38,7 +48,7 @@ export abstract class FoxyElement extends HTMLElement {
 
     const controller = new AbortController();
     this.#controller = controller;
-    this.signal = controller.signal;
+    this.connectionSignal = controller.signal;
     const refresh = () => void this.#run(controller.signal);
     for (const name of REFRESH_EVENTS) {
       document.addEventListener(name, refresh, { signal: controller.signal });
@@ -49,6 +59,7 @@ export abstract class FoxyElement extends HTMLElement {
   disconnectedCallback(): void {
     this.#controller?.abort();
     this.#controller = null;
+    this.#runController?.abort();
   }
 
   /** Shows the element's content, which stays hidden until the first render. */
@@ -67,18 +78,22 @@ export abstract class FoxyElement extends HTMLElement {
   }
 
   /**
-   * Renders, and logs a failure unless `signal`'s connection has ended.
-   * Reveals the element only when this is the latest render started, so an
-   * older render cannot uncloak content a newer one has yet to decide on.
+   * Renders with a signal of its own, and logs a failure unless that run was
+   * aborted. Starting a run aborts the one before it. Reveals the element only
+   * when this is the latest run started, so an older run cannot uncloak
+   * content a newer one has yet to decide on.
    */
-  async #run(signal: AbortSignal): Promise<void> {
+  async #run(connection: AbortSignal): Promise<void> {
     const id = ++this.#runs;
+    this.#runController?.abort();
+    const controller = new AbortController();
+    this.#runController = controller;
     try {
       await this.render();
     } catch (error) {
-      if (!signal.aborted) console.error(error);
+      if (!controller.signal.aborted) console.error(error);
     }
-    if (id === this.#runs && !signal.aborted) this.reveal();
+    if (id === this.#runs && !connection.aborted) this.reveal();
   }
 
   #parseLabels(): Record<string, string> | undefined {

@@ -160,6 +160,61 @@ describe("FoxyElement", () => {
     );
   });
 
+  it("aborts a run's signal when a newer run starts, and not the newer one's", async () => {
+    const signals: AbortSignal[] = [];
+    let connection!: AbortSignal;
+    const tag = `foxy-astro-probe-${++tagCount}`;
+    define(
+      tag,
+      class extends FoxyElement {
+        protected render(): void {
+          signals.push(this.signal);
+          connection = this.connectionSignal;
+        }
+      },
+    );
+    const element = document.createElement(tag);
+    const base = `https://base-${++baseCount}.example.com/s/customer`;
+    getClient({ base, fetch: vi.fn<typeof fetch>() });
+    element.setAttribute("base", base);
+    document.body.append(element);
+    document.dispatchEvent(new CustomEvent("foxy:signout"));
+
+    expect(signals).toHaveLength(2);
+    expect(signals[0].aborted).toBe(true);
+    expect(signals[1].aborted).toBe(false);
+    // Work that must outlive a re-render uses the connection's signal.
+    expect(connection.aborted).toBe(false);
+
+    element.remove();
+    expect(signals[1].aborted).toBe(true);
+    expect(connection.aborted).toBe(true);
+  });
+
+  it("does not log the failure of a run that a newer run replaced", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const rejects: Array<(reason: unknown) => void> = [];
+    const tag = `foxy-astro-probe-${++tagCount}`;
+    define(
+      tag,
+      class extends FoxyElement {
+        protected render(): Promise<void> {
+          return new Promise<void>((_resolve, reject) => rejects.push(reject));
+        }
+      },
+    );
+    const element = document.createElement(tag);
+    const base = `https://base-${++baseCount}.example.com/s/customer`;
+    getClient({ base, fetch: vi.fn<typeof fetch>() });
+    element.setAttribute("base", base);
+    document.body.append(element);
+    document.dispatchEvent(new CustomEvent("foxy:signin"));
+
+    rejects[0](new Error("from the replaced run"));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it("logs a render failure only for the connection that is still current", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const rejects: Array<(reason: unknown) => void> = [];
