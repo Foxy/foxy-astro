@@ -45,28 +45,41 @@ export function validatePattern(pattern: string): void {
 }
 
 /**
- * The forms of a request pathname that rules are checked against.
+ * The form of a request pathname that rules are checked against: decoded
+ * until it stops changing (encoded slashes included), with repeated slashes
+ * collapsed.
  *
- * The path is percent-decoded until it stops changing (encoded slashes
- * included), backslashes become slashes and repeated slashes collapse. The
- * first entry has `.` and `..` segments resolved; when that changes the path,
- * the unresolved form follows, because a router may match either. A rule that
- * matches any form applies.
- *
- * Throws a `URIError` when the path cannot be decoded at all, or is still
- * encoded after 10 decodes.
+ * Throws a `URIError`, for the caller to answer 400, when:
+ * - the path cannot be decoded at all, or is still encoded after 10 decodes;
+ * - any decoded stage has a `.` or `..` segment, a backslash or a NUL. No
+ *   legitimate link contains these once decoded, and routers disagree on what
+ *   they mean, so such a path could be checked as one page and served as
+ *   another.
  */
-export function requestPaths(pathname: string): string[] {
+export function requestPath(pathname: string): string {
   const decoded = decode(pathname);
-  let path = decoded.replace(/\\/g, "/").replace(/\/{2,}/g, "/");
-  if (!path.startsWith("/")) path = "/" + path;
-  const resolved = resolveDotSegments(path);
-  return resolved === path ? [path] : [resolved, path];
+  const path = decoded.replace(/\/{2,}/g, "/");
+  return path.startsWith("/") ? path : "/" + path;
+}
+
+/** Throws a `URIError` if `stage` has a dot segment, a backslash or a NUL. */
+function assertSafe(stage: string): void {
+  if (
+    stage.includes("\\") ||
+    stage.includes("\0") ||
+    stage.split("/").some((segment) => segment === "." || segment === "..")
+  ) {
+    throw new URIError(
+      "Foxy members: the path has a dot segment, a backslash or a NUL.",
+    );
+  }
 }
 
 function decode(pathname: string): string {
+  assertSafe(pathname);
   // The first decode must succeed: a malformed path is rejected.
   let current = decodeURIComponent(pathname);
+  assertSafe(current);
   if (current === pathname) return current;
   for (let i = 1; i < MAX_DECODES; i++) {
     let next: string;
@@ -77,6 +90,7 @@ function decode(pathname: string): string {
       // the same place Astro's router stops.
       return current;
     }
+    assertSafe(next);
     if (next === current) return current;
     current = next;
   }
@@ -90,19 +104,4 @@ function decode(pathname: string): string {
     throw new URIError("Foxy members: the path is encoded too many times.");
   }
   return current;
-}
-
-function resolveDotSegments(path: string): string {
-  const output: string[] = [];
-  const segments = path.split("/").slice(1);
-  segments.forEach((segment, index) => {
-    const last = index === segments.length - 1;
-    if (segment === "." || segment === "..") {
-      if (segment === "..") output.pop();
-      if (last) output.push("");
-      return;
-    }
-    output.push(segment);
-  });
-  return "/" + output.join("/");
 }

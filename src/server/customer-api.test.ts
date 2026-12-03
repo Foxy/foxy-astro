@@ -163,6 +163,47 @@ describe("fetchAs", () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
+  it("does not cache a 200 that was in flight when the token was refused", async () => {
+    let release: (response: Response) => void = () => {};
+    fetchMock.mockImplementationOnce(
+      () => new Promise<Response>((resolve) => (release = resolve)),
+    );
+    const slow = fetchAs(TOKEN, "/", options());
+    // Let the slow request reach fetch before the 401 arrives.
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    fetchMock.mockResolvedValueOnce(json({}, 401));
+    expect(await fetchAs(TOKEN, "/attributes", options())).toEqual({
+      status: "unauthorized",
+    });
+
+    release(json({ id: 1 }));
+    expect(await slow).toEqual({ status: "ok", data: { id: 1 } });
+    expect(cacheKeysForTests()).toHaveLength(0);
+
+    // A request that starts after the 401 caches again.
+    await fetchAs(TOKEN, "/", options());
+    expect(cacheKeysForTests()).toHaveLength(1);
+    // Other tokens are not affected by the eviction.
+    let releaseOther: (response: Response) => void = () => {};
+    fetchMock.mockImplementationOnce(
+      () => new Promise<Response>((resolve) => (releaseOther = resolve)),
+    );
+    const other = fetchAs("other-token", "/", options());
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    fetchMock.mockResolvedValueOnce(json({}, 401));
+    await fetchAs(TOKEN, "/x", options());
+    releaseOther(json({ id: 2 }));
+    await other;
+    // TOKEN's entries are gone; the other token's answer was cached.
+    expect(cacheKeysForTests()).toHaveLength(1);
+    expect(await fetchAs("other-token", "/", options())).toEqual({
+      status: "ok",
+      data: { id: 2 },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
   it.each([500, 503, 403, 404, 302])(
     "treats HTTP %i as unavailable and does not cache it",
     async (status) => {

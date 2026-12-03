@@ -599,8 +599,6 @@ describe("foxyMembers", () => {
       "/%6Dembers/x",
       "/%256Dembers/x",
       "/members%2Fx",
-      "/members/%252e%252e/x",
-      "/x/%252e%252e/members/y",
     ])("protects %s", async (path) => {
       const { response, next } = await run(MEMBERS, context(path));
       expect(response.status).toBe(302);
@@ -612,21 +610,43 @@ describe("foxyMembers", () => {
       "/membership",
       "/MEMBERS/x",
       "/about/members",
+      // The URL parser resolves this to "/x" before any code sees it.
       "/members/%2e%2e/x",
     ])("does not protect %s", async (path) => {
       const { next } = await run(MEMBERS, context(path));
       expect(next).toHaveBeenCalledTimes(1);
     });
 
-    it("also checks the raw request path, which the router may match instead", async () => {
+    it.each([
+      "/members/%252e%252e/x",
+      "/members/%252E%252e/x",
+      "/members/%25252e%25252e/x",
+      "/x/%252e%252e/members/y",
+      "/members%2F..%2Fx",
+      "/premium/%252e%252e/courses/x",
+      "/courses/%252e%252e/premium/x",
+      "/members/%252e%252e/sign-in",
+      "/members%5Cx",
+      "/members%255Cx",
+      "/about%00",
+    ])(
+      "answers 400 for %s, with dot segments, backslashes or NULs once decoded",
+      async (path) => {
+        const { response, next } = await run(MEMBERS, context(path));
+        expect(response.status).toBe(400);
+        expect(response.headers.get("Cache-Control")).toBe("no-store");
+        expect(next).not.toHaveBeenCalled();
+      },
+    );
+
+    it("answers 400 when only the raw request path has a dot segment", async () => {
       // Astro resolves "/members/%252e%252e/x" to "/x" in context.url while its
       // router matches "/members/../x", for example against /members/[...slug].
       const ctx = context("/x", undefined, {
-        request: new Request("https://site.example/members/%252e%252e/x?a=1"),
+        request: new Request("https://site.example/members/%252e%252e/x"),
       });
       const { response, next } = await run(MEMBERS, ctx);
-      expect(response.status).toBe(302);
-      expect(response.headers.get("Location")).toBe("/sign-in?redirect=%2Fx");
+      expect(response.status).toBe(400);
       expect(next).not.toHaveBeenCalled();
     });
 
@@ -678,14 +698,141 @@ describe("foxyMembers", () => {
       expect(next).toHaveBeenCalledTimes(1);
     });
 
-    it("does not exempt a path that only resolves to the sign-in page", async () => {
-      const { response, next } = await run(
-        MEMBERS,
-        context("/members/%252e%252e/sign-in"),
-      );
+    it("still gates the other form when one form is the sign-in page", async () => {
+      const ctx = context("/sign-in", undefined, {
+        request: new Request("https://site.example/members/x"),
+      });
+      const { response, next } = await run(MEMBERS, ctx);
       expect(response.status).toBe(302);
       expect(next).not.toHaveBeenCalled();
     });
+  });
+
+  describe("requests that read as two paths", () => {
+    // Two disjoint rules with different conditions. In each case one form of
+    // the path selects one rule and the other form selects the other.
+    const RULES: MemberRule[] = [
+      { paths: ["/courses/*"], attribute: { name: "course", value: "a" } },
+      { paths: ["/premium/*"], activeSubscription: { code: "gold" } },
+    ];
+
+    /** context.url says `shown`; the raw request says `raw`. */
+    function split(shown: string, raw: string, cookie = signedIn) {
+      return context(shown, cookie, {
+        request: new Request("https://site.example" + raw),
+      });
+    }
+
+    function grant(course: boolean, gold: boolean) {
+      routes[ATTRIBUTES_PATH] = () =>
+        attributes(course ? [{ name: "course", value: "a" }] : []);
+      routes[SUBSCRIPTIONS_PATH] = () =>
+        subscriptions(...(gold ? [subscription(["gold"])] : []));
+    }
+
+    it.each([
+      ["/courses/x", "/premium/x"],
+      ["/premium/x", "/courses/x"],
+    ])(
+      "denies %s (raw %s) when only the course rule passes",
+      async (shown, raw) => {
+        grant(true, false);
+        const { response, next } = await run(RULES, split(shown, raw));
+        expect(response.headers.get("Location")).toBe("/upgrade");
+        expect(next).not.toHaveBeenCalled();
+        expect(calls(ATTRIBUTES_PATH)).toBe(1);
+        expect(calls(SUBSCRIPTIONS_PATH)).toBe(1);
+      },
+    );
+
+    it.each([
+      ["/courses/x", "/premium/x"],
+      ["/premium/x", "/courses/x"],
+    ])(
+      "denies %s (raw %s) when only the gold rule passes",
+      async (shown, raw) => {
+        grant(false, true);
+        const { response, next } = await run(RULES, split(shown, raw));
+        expect(response.headers.get("Location")).toBe("/upgrade");
+        expect(next).not.toHaveBeenCalled();
+      },
+    );
+
+    it("allows when the rule of every form passes", async () => {
+      grant(true, true);
+      const { next, response } = await run(
+        RULES,
+        split("/courses/x", "/premium/x"),
+      );
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    });
+
+    it("enforces the rule of a form even when the other form is unprotected", async () => {
+      grant(false, false);
+      const { response, next } = await run(
+        RULES,
+        split("/about", "/premium/x"),
+      );
+      expect(response.headers.get("Location")).toBe("/upgrade");
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it("takes the strictest outcome: unavailable over denied", async () => {
+      grant(false, false);
+      routes[SUBSCRIPTIONS_PATH] = () => json({}, 500);
+      const { response } = await run(RULES, split("/courses/x", "/premium/x"));
+      expect(response.status).toBe(503);
+    });
+
+    it("takes the strictest outcome: sign-in over unavailable", async () => {
+      routes[ATTRIBUTES_PATH] = () => json({}, 500);
+      routes[SUBSCRIPTIONS_PATH] = () => json({}, 401);
+      const { response } = await run(RULES, split("/courses/x", "/premium/x"));
+      expect(response.headers.get("Location")).toBe(
+        "/sign-in?redirect=%2Fcourses%2Fx",
+      );
+    });
+
+    it("keeps first-match order within one form", async () => {
+      // A deliberate exception listed first still wins for its own paths.
+      const rules: MemberRule[] = [
+        { paths: ["/premium/free/*"] },
+        { paths: ["/premium/*"], activeSubscription: { code: "gold" } },
+      ];
+      grant(false, false);
+      const { next } = await run(rules, context("/premium/free/x", signedIn));
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(calls(SUBSCRIPTIONS_PATH)).toBe(0);
+    });
+  });
+
+  describe("Cache-Control on protected pages", () => {
+    it.each([
+      "public, max-age=3600",
+      "max-age=60, s-maxage=600",
+      "PUBLIC",
+      "s-maxage=10",
+    ])("replaces a page value that allows shared caches: %s", async (value) => {
+      const { response } = await run(
+        MEMBERS,
+        context("/members", signedIn),
+        page({ "Cache-Control": value }),
+      );
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    });
+
+    it.each(["private, max-age=10", "no-cache", "no-store"])(
+      "keeps a private page value: %s",
+      async (value) => {
+        const { response } = await run(
+          MEMBERS,
+          context("/members", signedIn),
+          page({ "Cache-Control": value }),
+        );
+        expect(response.headers.get("Cache-Control")).toBe(value);
+      },
+    );
   });
 
   describe("prerendered pages", () => {
@@ -789,6 +936,18 @@ describe("requireCustomer", () => {
     });
     await requireCustomer(ctx as unknown as APIContext, opts());
     expect(ctx.response?.headers.get("Cache-Control")).toBe("no-cache");
+  });
+
+  it("replaces a page value that allows shared caches", async () => {
+    const ctx = context("/page", signedIn, {
+      response: {
+        headers: new Headers({ "Cache-Control": "public, s-maxage=600" }),
+      },
+    });
+    await requireCustomer(ctx as unknown as APIContext, opts());
+    expect(ctx.response?.headers.get("Cache-Control")).toBe(
+      "private, no-store",
+    );
   });
 
   it("returns a sign-in redirect without a session", async () => {

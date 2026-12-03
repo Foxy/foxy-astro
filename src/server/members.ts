@@ -5,16 +5,24 @@ import {
   fetchAs,
   type CustomerApiOptions,
 } from "./customer-api";
-import { matchPath, requestPaths, validatePattern } from "./match";
+import { matchPath, requestPath, validatePattern } from "./match";
 
 /**
  * Who may see the pages under `paths`. A rule with no condition only requires
  * a signed-in customer; a rule with both conditions requires both.
+ *
+ * Rules cover URL paths only. On-demand endpoints, actions and server islands
+ * are served from their own paths, so a page's rule does not gate them: add
+ * rules for those paths or check the customer inside them.
  */
 export interface MemberRule {
   /** URL paths such as `/members` (exact) or `/members/*` (that path and everything below it). Case-sensitive. */
   paths: string[];
-  /** `true`: any active subscription. `{ code }`: an active subscription with an item of that code. */
+  /**
+   * `true`: any active subscription. `{ code }`: an active subscription with
+   * an item of that code. At most 300 subscriptions are read, and the Customer
+   * API's active flag is trusted.
+   */
   activeSubscription?: boolean | { code: string };
   /**
    * A customer attribute, with this exact value when `value` is given. Only
@@ -32,7 +40,11 @@ export interface MembersOptions {
   signInUrl: string;
   /** Where signed-in customers who do not meet a rule go. Default: `signInUrl`. */
   deniedUrl?: string;
-  /** Checked in order; the first rule with a matching path decides. */
+  /**
+   * Checked in order; the first rule with a matching path decides. A request
+   * whose path can be read as more than one path (Astro's normalised path and
+   * the raw request path can differ) must satisfy the deciding rule of each.
+   */
   rules: MemberRule[];
   /**
    * How long Customer API answers are reused, per session. Default 60. A
@@ -106,15 +118,16 @@ export function foxyMembers(options: MembersOptions): MiddlewareHandler {
     setLocals(context, locals);
 
     // Rules are checked against Astro's normalised path and the raw request
-    // path. They can differ: Astro resolves "/a/%252e%252e/b" to "/b" in
-    // `context.url`, while its router matches "/a/../b" (as with a
-    // `[...slug]` page under /a), so a rule must catch either form.
+    // path. They can differ (in Astro 7, `context.url` has dot segments
+    // resolved while the router matched the unresolved path), so each form's
+    // deciding rule is enforced. Paths with dot segments, backslashes or NULs
+    // are refused outright.
     let paths: string[];
     try {
       paths = [
         ...new Set([
-          ...requestPaths(context.url.pathname),
-          ...requestPaths(new URL(context.request.url).pathname),
+          requestPath(context.url.pathname),
+          requestPath(new URL(context.request.url).pathname),
         ]),
       ];
     } catch {
@@ -123,24 +136,24 @@ export function foxyMembers(options: MembersOptions): MiddlewareHandler {
         headers: { "Cache-Control": "no-store" },
       });
     }
-    const rule = findRule(config, paths, context.url);
+    const rules = findRules(config, paths, context.url);
 
     if (context.isPrerendered) {
-      if (!rule) return next();
+      if (rules.length === 0) return next();
       warnPrerendered(context.url.pathname);
       return respond(context, config, "signin");
     }
 
     const token = await loadCustomer(context, config.api, locals);
-    if (!rule) {
+    if (rules.length === 0) {
       const response = await next();
       // The page may show customer data, so keep it out of shared caches.
       return locals.customer ? withCacheControl(response, PRIVATE) : response;
     }
 
-    const verdict = await decide(token, rule, config.api, locals);
+    const verdict = await decideAll(token, rules, config.api, locals);
     if (verdict !== "allow") return respond(context, config, verdict);
-    return withCacheControl(await next(), PRIVATE);
+    return keepPrivate(await next());
   };
 }
 
@@ -164,9 +177,13 @@ export async function getCustomer(
  * Checks `rule` (default: signed in) for a page the middleware does not
  * cover. Returns null when the customer may see the page, after setting
  * `Astro.locals.foxy` and, in a page, marking the response `private,
- * no-store` unless it already has a Cache-Control header. Otherwise returns
- * the response for the page to return: a redirect to `signInUrl` or
- * `deniedUrl`, or a 503.
+ * no-store` (a Cache-Control header the page already set stays unless it
+ * allows shared caching). Otherwise returns the response for the page to
+ * return: a redirect to `signInUrl` or `deniedUrl`, or a 503.
+ *
+ * Call it in the frontmatter of the page or endpoint, and return the
+ * response it gives you. If the response is not returned, the page renders
+ * for everyone and is not protected.
  *
  * ```astro
  * ---
@@ -195,10 +212,11 @@ export async function requireCustomer(
   if (verdict !== "allow") return respond(context, config, verdict);
 
   const response = (context as { response?: { headers?: unknown } }).response;
-  if (response?.headers instanceof Headers) {
-    if (!response.headers.has("Cache-Control")) {
-      response.headers.set("Cache-Control", PRIVATE);
-    }
+  if (
+    response?.headers instanceof Headers &&
+    !isPrivateEnough(response.headers.get("Cache-Control"))
+  ) {
+    response.headers.set("Cache-Control", PRIVATE);
   }
   return null;
 }
@@ -320,31 +338,55 @@ function sitePath(target: string, url: URL): string | null {
   try {
     const resolved = new URL(target, url);
     if (resolved.origin !== url.origin) return null;
-    return withoutTrailingSlash(requestPaths(resolved.pathname)[0]);
+    return withoutTrailingSlash(requestPath(resolved.pathname));
   } catch {
     return null;
   }
 }
 
-function findRule(
-  config: Config,
-  paths: string[],
-  url: URL,
-): MemberRule | undefined {
-  // The sign-in and denied pages are never gated, so a rule cannot loop.
-  // Every form of the path must be that page; a path that only resolves to it
-  // could still be routed somewhere else.
+/**
+ * The deciding rule of each form of the request path (the first rule that
+ * matches that form), without duplicates. Empty when no form is protected.
+ */
+function findRules(config: Config, paths: string[], url: URL): MemberRule[] {
+  // The sign-in and denied pages are never gated, so a rule cannot loop. A
+  // form that is one of those pages adds no rule; the other forms still do.
   const exempt = [config.signInUrl, config.deniedUrl]
     .map((target) => sitePath(target, url))
     .filter((path) => path !== null);
-  if (paths.every((path) => exempt.includes(withoutTrailingSlash(path)))) {
-    return undefined;
+  const rules = new Set<MemberRule>();
+  for (const path of paths) {
+    if (exempt.includes(withoutTrailingSlash(path))) continue;
+    const rule = config.rules.find((candidate) =>
+      candidate.paths.some((pattern) => matchPath(pattern, path)),
+    );
+    if (rule) rules.add(rule);
   }
-  return config.rules.find((rule) =>
-    rule.paths.some((pattern) =>
-      paths.some((path) => matchPath(pattern, path)),
-    ),
-  );
+  return [...rules];
+}
+
+/** Strictest first: a mix of outcomes resolves to the highest. */
+const SEVERITY: Record<Verdict, number> = {
+  allow: 0,
+  denied: 1,
+  unavailable: 2,
+  signin: 3,
+};
+
+/** Every rule must allow; otherwise the strictest outcome wins. */
+async function decideAll(
+  token: string | null | "unavailable",
+  rules: Conditions[],
+  api: CustomerApiOptions,
+  locals: FoxyLocals,
+): Promise<Verdict> {
+  let worst: Verdict = "allow";
+  for (const rule of rules) {
+    const verdict = await decide(token, rule, api, locals);
+    if (SEVERITY[verdict] > SEVERITY[worst]) worst = verdict;
+    if (worst === "signin") break;
+  }
+  return worst;
 }
 
 /** A plausible session token: printable ASCII that fits in a header. */
@@ -505,6 +547,25 @@ function signInLocation(signInUrl: string, url: URL): string {
   const back = url.pathname.replace(/\/{2,}/g, "/") + url.search;
   const separator = signInUrl.includes("?") ? "&" : "?";
   return `${signInUrl}${separator}redirect=${encodeURIComponent(back)}`;
+}
+
+/**
+ * Whether a page's own Cache-Control value may stay on a protected response:
+ * it must be set and must not allow shared caches (`public`, `s-maxage`).
+ */
+function isPrivateEnough(value: string | null): boolean {
+  if (value === null) return false;
+  return !value.split(",").some((directive) => {
+    const name = directive.split("=")[0].trim().toLowerCase();
+    return name === "public" || name === "s-maxage";
+  });
+}
+
+/** A protected response must never be stored by a shared cache. */
+function keepPrivate(response: Response): Response {
+  return isPrivateEnough(response.headers.get("Cache-Control"))
+    ? response
+    : withCacheControl(response, PRIVATE, true);
 }
 
 /** Sets Cache-Control unless already set (or always, with `force`), copying a response whose headers are read-only. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchPath, requestPaths, validatePattern } from "./match";
+import { matchPath, requestPath, validatePattern } from "./match";
 
 describe("matchPath", () => {
   it("matches a /* prefix itself and anything below it", () => {
@@ -42,66 +42,69 @@ describe("matchPath", () => {
   });
 });
 
-describe("requestPaths", () => {
+describe("requestPath", () => {
   it("returns a plain path unchanged", () => {
-    expect(requestPaths("/members/x")).toEqual(["/members/x"]);
+    expect(requestPath("/members/x")).toBe("/members/x");
+    expect(requestPath("/files/a.b..c/.well-known")).toBe(
+      "/files/a.b..c/.well-known",
+    );
   });
 
   it("collapses repeated slashes", () => {
-    expect(requestPaths("//members/x")).toEqual(["/members/x"]);
-    expect(requestPaths("/members//x")).toEqual(["/members/x"]);
+    expect(requestPath("//members/x")).toBe("/members/x");
+    expect(requestPath("/members//x")).toBe("/members/x");
   });
 
   it("decodes percent-encoding, including encoded slashes", () => {
-    expect(requestPaths("/members%2Fx")).toEqual(["/members/x"]);
-    expect(requestPaths("/%6Dembers/x")).toEqual(["/members/x"]);
+    expect(requestPath("/members%2Fx")).toBe("/members/x");
+    expect(requestPath("/%6Dembers/x")).toBe("/members/x");
   });
 
   it("decodes repeatedly until the path stops changing", () => {
-    expect(requestPaths("/%256Dembers/x")).toEqual(["/members/x"]);
+    expect(requestPath("/%256Dembers/x")).toBe("/members/x");
   });
 
-  it("keeps both the resolved and the unresolved form of dot segments", () => {
-    expect(requestPaths("/members/%2e%2e/x")).toEqual(["/x", "/members/../x"]);
-    expect(requestPaths("/members/%252e%252e/x")).toEqual([
-      "/x",
-      "/members/../x",
-    ]);
-    expect(requestPaths("/members/./x")).toEqual([
-      "/members/x",
-      "/members/./x",
-    ]);
-  });
-
-  it("does not climb above the root", () => {
-    expect(requestPaths("/%2e%2e/%2e%2e/x")[0]).toBe("/x");
-  });
-
-  it("keeps a trailing slash after a final dot segment", () => {
-    expect(requestPaths("/members/x/%2e%2e")[0]).toBe("/members/");
-  });
-
-  it("treats a backslash as a slash", () => {
-    expect(requestPaths("/members%5Cx")).toEqual(["/members/x"]);
+  it.each([
+    ["literal dot-dot", "/members/../x"],
+    ["literal dot", "/members/./x"],
+    ["trailing dot-dot", "/members/x/.."],
+    ["single-encoded dot-dot", "/members/%2e%2e/x"],
+    ["single-encoded dot", "/members/%2e/x"],
+    ["mixed-case escapes", "/members/%2E%2e/x"],
+    ["half-encoded dot-dot", "/members/.%2E/x"],
+    ["double-encoded dot-dot", "/members/%252e%252e/x"],
+    ["double-encoded, mixed case", "/members/%252E%252e/x"],
+    ["triple-encoded dot-dot", "/members/%25252e%25252e/x"],
+    ["encoded slashes around dot-dot", "/members%2F..%2Fx"],
+    ["double-encoded slashes around dot-dot", "/members%252F..%252Fx"],
+    ["encoded backslash", "/members%5Cx"],
+    ["double-encoded backslash", "/members%255Cx"],
+    ["lower-case encoded backslash", "/members%5cx"],
+    ["literal backslash", "/members\\x"],
+    ["encoded backslash dot-dot", "/members%5C..%5Cx"],
+    ["encoded NUL", "/members%00/x"],
+    ["double-encoded NUL", "/members%2500/x"],
+  ])("rejects a path with a %s", (_label, path) => {
+    expect(() => requestPath(path)).toThrow(URIError);
   });
 
   it("throws when the path cannot be decoded at all", () => {
-    expect(() => requestPaths("/%zz")).toThrow(URIError);
-    expect(() => requestPaths("/members/%E0%A4%A")).toThrow(URIError);
+    expect(() => requestPath("/%zz")).toThrow(URIError);
+    expect(() => requestPath("/members/%E0%A4%A")).toThrow(URIError);
   });
 
   it("stops at the last decodable form, as Astro's router does", () => {
     // "%2525zz" decodes to "%25zz", then "%zz", which does not decode.
-    expect(requestPaths("/members/%2525zz")).toEqual(["/members/%zz"]);
+    expect(requestPath("/members/%2525zz")).toBe("/members/%zz");
   });
 
   it("throws when the path is still encoded after 10 decodes", () => {
     // "/a" encoded 11 times needs 11 decodes; 10 is the limit.
     let deep = "/%61";
     for (let i = 0; i < 10; i++) deep = deep.replace("%", "%25");
-    expect(() => requestPaths(deep)).toThrow(URIError);
+    expect(() => requestPath(deep)).toThrow(URIError);
     // Encoded 10 times still decodes.
-    expect(requestPaths(deep.replace("%25", "%"))).toEqual(["/a"]);
+    expect(requestPath(deep.replace("%25", "%"))).toBe("/a");
   });
 });
 

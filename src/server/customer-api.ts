@@ -39,6 +39,17 @@ interface Entry {
  */
 const cache = new Map<string, Entry>();
 
+/** Increases with every fetch start and every eviction, to order them. */
+let sequence = 0;
+
+/**
+ * When each token was last refused (401), as a `sequence` value. A fetch that
+ * started before that does not cache its answer, so a 200 still in flight
+ * cannot bring back a revoked session. Capped like the cache, oldest first;
+ * an in-flight fetch lasts at most 5 seconds.
+ */
+const evictions = new Map<string, number>();
+
 /** Customer API base URL for a store domain. Throws a `TypeError` for anything but a bare domain. */
 export function customerApiBase(store: string): string {
   const domain = String(store)
@@ -89,6 +100,13 @@ function forgetToken(tokenHash: string): void {
   for (const key of [...cache.keys()]) {
     if (key.startsWith(tokenHash + " ")) cache.delete(key);
   }
+  evictions.delete(tokenHash);
+  while (evictions.size >= MAX_ENTRIES) {
+    const oldest = evictions.keys().next().value;
+    if (oldest === undefined) break;
+    evictions.delete(oldest);
+  }
+  evictions.set(tokenHash, ++sequence);
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -97,8 +115,9 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 /**
  * GETs `<store>/s/customer<path>` as the customer whose session token is
- * `token`. Successful answers are cached; a 401 is not cached and drops every
- * cached answer for that token. The caller gets its own copy of the data.
+ * `token`. Successful answers are cached; a 401 is not cached, drops every
+ * cached answer for that token and keeps answers to requests that were
+ * already in flight out of the cache. The caller gets its own copy of the data.
  */
 export async function fetchAs(
   token: string,
@@ -126,6 +145,7 @@ export async function fetchAs(
     ((input: RequestInfo | URL, init?: RequestInit) =>
       globalThis.fetch(input, init));
 
+  const started = ++sequence;
   let response: Response;
   try {
     response = await doFetch(url, {
@@ -160,15 +180,17 @@ export async function fetchAs(
   }
   if (!isObject(data)) return { status: "unavailable" };
 
-  if (cacheSeconds > 0) {
+  const revokedSince = (evictions.get(tokenHash) ?? 0) > started;
+  if (cacheSeconds > 0 && !revokedSince) {
     remember(key, { expires: Date.now() + cacheSeconds * 1000, data });
   }
   return { status: "ok", data: structuredClone(data) };
 }
 
-/** Test helper: empties the cache. */
+/** Test helper: empties the cache and the eviction record. */
 export function clearCacheForTests(): void {
   cache.clear();
+  evictions.clear();
 }
 
 /** Test helper: the cache keys, oldest first. */
