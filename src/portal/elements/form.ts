@@ -83,7 +83,7 @@ export abstract class FoxyFormElement extends FoxyElement {
   }
 
   /** Sets or clears (empty `message`) the message next to `input`. */
-  protected fieldError(input: HTMLInputElement, message: string): void {
+  protected fieldError(input: HTMLElement, message: string): void {
     if (message) input.setAttribute("aria-invalid", "true");
     else input.removeAttribute("aria-invalid");
     const name = input.getAttribute("data-foxy");

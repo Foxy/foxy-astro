@@ -5,7 +5,8 @@ foxy-astro-sign-out {
 
 foxy-astro-sign-in,
 foxy-astro-profile,
-foxy-astro-orders {
+foxy-astro-orders,
+foxy-astro-subscriptions {
   display: block;
 }
 
@@ -13,20 +14,23 @@ foxy-astro-show[data-foxy-cloak],
 foxy-astro-sign-out[data-foxy-cloak],
 foxy-astro-sign-in[data-foxy-cloak],
 foxy-astro-profile[data-foxy-cloak],
-foxy-astro-orders[data-foxy-cloak] {
+foxy-astro-orders[data-foxy-cloak],
+foxy-astro-subscriptions[data-foxy-cloak] {
   visibility: hidden;
 }
 
 /* `display: contents` above overrides the browser's default `[hidden]` rule. */
 foxy-astro-show[hidden],
 foxy-astro-profile[hidden],
-foxy-astro-orders[hidden] {
+foxy-astro-orders[hidden],
+foxy-astro-subscriptions[hidden] {
   display: none !important;
 }
 
 foxy-astro-sign-out [hidden],
 foxy-astro-sign-in [hidden],
 foxy-astro-profile [hidden],
-foxy-astro-orders [hidden] {
+foxy-astro-orders [hidden],
+foxy-astro-subscriptions [hidden] {
   display: none !important;
 }
