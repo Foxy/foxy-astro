@@ -1,0 +1,843 @@
+import type { APIContext, MiddlewareNext } from "astro";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearCacheForTests } from "./customer-api";
+import {
+  foxyMembers,
+  getCustomer,
+  requireCustomer,
+  type FoxyLocals,
+  type MemberRule,
+  type MembersOptions,
+} from "./members";
+
+const STORE = "example.foxycart.com";
+const API = `https://${STORE}/s/customer`;
+const TOKEN = "tok-123";
+const CUSTOMER = {
+  id: 7,
+  email: "member@example.com",
+  first_name: "Ada",
+  last_name: "Lovelace",
+  tax_id: "secret-ish",
+};
+
+type FetchMock = ReturnType<typeof vi.fn<typeof fetch>>;
+let fetchMock: FetchMock;
+/** Answers by Customer API path (without the base). */
+let routes: Record<string, () => Response | Promise<Response>>;
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function subscription(codes: string[], isActive = true) {
+  return {
+    is_active: isActive,
+    _embedded: {
+      "fx:transaction_template": {
+        _embedded: { "fx:items": codes.map((code) => ({ code })) },
+      },
+    },
+  };
+}
+
+function subscriptions(...subs: unknown[]) {
+  return json({ _embedded: { "fx:subscriptions": subs } });
+}
+
+function attributes(list: Array<{ name: string; value: string }>) {
+  return json({ _embedded: { "fx:attributes": list } });
+}
+
+const SUBSCRIPTIONS_PATH =
+  "/subscriptions?is_active=true&zoom=transaction_template:items&limit=300";
+const ATTRIBUTES_PATH = "/attributes?limit=300";
+
+function calls(path: string): number {
+  return fetchMock.mock.calls.filter(([url]) => String(url) === API + path)
+    .length;
+}
+
+interface FakeContext {
+  url: URL;
+  request: Request;
+  locals: { foxy?: FoxyLocals };
+  isPrerendered: boolean;
+  cookies: { get(name: string): { value: string } | undefined };
+  redirect(location: string, status?: number): Response;
+  response?: { headers: Headers };
+}
+
+/** Parses cookies the way Astro does: values are decoded with decodeURIComponent. */
+function context(
+  path: string,
+  cookie?: string,
+  extra: Partial<FakeContext> = {},
+): FakeContext {
+  // Concatenated, so "//members" stays a path instead of becoming a host.
+  const url = new URL(
+    path.startsWith("/") ? "https://site.example" + path : path,
+  );
+  const headers = new Headers();
+  if (cookie !== undefined) headers.set("cookie", cookie);
+  const request = new Request(url, { headers });
+  const getCookie = vi.fn((name: string) => {
+    for (const pair of (request.headers.get("cookie") ?? "").split(";")) {
+      const index = pair.indexOf("=");
+      if (index < 0 || pair.slice(0, index).trim() !== name) continue;
+      const raw = pair.slice(index + 1).trim();
+      try {
+        return { value: decodeURIComponent(raw) };
+      } catch {
+        return { value: raw };
+      }
+    }
+    return undefined;
+  });
+  return {
+    url,
+    request,
+    locals: {},
+    isPrerendered: false,
+    cookies: { get: getCookie },
+    redirect: (location, status = 302) =>
+      new Response(null, { status, headers: { Location: location } }),
+    ...extra,
+  };
+}
+
+const signedIn = `fx.customer=${encodeURIComponent(TOKEN)}`;
+
+function page(headers: HeadersInit = {}) {
+  return vi.fn<MiddlewareNext>(
+    async () => new Response("page", { status: 200, headers }),
+  );
+}
+
+function options(
+  rules: MemberRule[],
+  extra: Partial<MembersOptions> = {},
+): MembersOptions {
+  return {
+    store: STORE,
+    signInUrl: "/sign-in",
+    deniedUrl: "/upgrade",
+    rules,
+    fetch: fetchMock,
+    ...extra,
+  };
+}
+
+async function run(
+  rules: MemberRule[],
+  ctx: FakeContext,
+  next = page(),
+  extra: Partial<MembersOptions> = {},
+) {
+  const middleware = foxyMembers(options(rules, extra));
+  const response = (await middleware(
+    ctx as unknown as APIContext,
+    next,
+  )) as Response;
+  return { response, next, ctx };
+}
+
+beforeEach(() => {
+  clearCacheForTests();
+  routes = {
+    "/": () => json(CUSTOMER),
+    [SUBSCRIPTIONS_PATH]: () => subscriptions(),
+    [ATTRIBUTES_PATH]: () => attributes([]),
+  };
+  fetchMock = vi.fn<typeof fetch>(async (input) => {
+    const url = String(input);
+    const handler = url.startsWith(API)
+      ? routes[url.slice(API.length)]
+      : undefined;
+    return handler ? handler() : json({}, 404);
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const MEMBERS: MemberRule[] = [{ paths: ["/members/*"] }];
+
+describe("foxyMembers", () => {
+  it("redirects to sign-in with the path when there is no session", async () => {
+    const { response, next } = await run(MEMBERS, context("/members/x"));
+    expect(response.status).toBe(302);
+    expect(response.headers.get("Location")).toBe(
+      "/sign-in?redirect=%2Fmembers%2Fx",
+    );
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(next).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("puts only the path and query in the redirect", async () => {
+    const { response } = await run(
+      MEMBERS,
+      context("https://elsewhere.example/members/x?a=1&b=two#frag"),
+    );
+    expect(response.headers.get("Location")).toBe(
+      "/sign-in?redirect=%2Fmembers%2Fx%3Fa%3D1%26b%3Dtwo",
+    );
+  });
+
+  it("appends to a sign-in URL that already has a query", async () => {
+    const { response } = await run(MEMBERS, context("/members"), page(), {
+      signInUrl: "/account?view=sign-in",
+    });
+    expect(response.headers.get("Location")).toBe(
+      "/account?view=sign-in&redirect=%2Fmembers",
+    );
+  });
+
+  it("never starts the redirect value with two slashes", async () => {
+    const { response } = await run(MEMBERS, context("//members/x"));
+    expect(response.headers.get("Location")).toBe(
+      "/sign-in?redirect=%2Fmembers%2Fx",
+    );
+  });
+
+  it("lets a signed-in customer through and sets locals", async () => {
+    const { response, next, ctx } = await run(
+      MEMBERS,
+      context("/members/x", signedIn),
+    );
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(200);
+    expect(ctx.locals.foxy).toEqual({
+      customer: {
+        id: 7,
+        email: "member@example.com",
+        first_name: "Ada",
+        last_name: "Lovelace",
+      },
+      subscriptionCodes: null,
+      attributes: null,
+    });
+    const [, init] = fetchMock.mock.calls[0];
+    expect(new Headers(init?.headers).get("Authorization")).toBe(
+      `Bearer ${TOKEN}`,
+    );
+  });
+
+  it("uses the decoded cookie value as the token", async () => {
+    // Written by the browser as "a%2Bb%2Fc%3Dd%25e".
+    const token = "a+b/c=d%e";
+    await run(
+      MEMBERS,
+      context("/members", `fx.customer=${encodeURIComponent(token)}`),
+    );
+    const [, init] = fetchMock.mock.calls[0];
+    expect(new Headers(init?.headers).get("Authorization")).toBe(
+      `Bearer ${token}`,
+    );
+  });
+
+  it("treats a token with characters a header cannot carry as no session", async () => {
+    const { response } = await run(
+      MEMBERS,
+      context("/members", `fx.customer=${encodeURIComponent("a\nb")}`),
+    );
+    expect(response.headers.get("Location")).toBe(
+      "/sign-in?redirect=%2Fmembers",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("fetches the customer once for two requests within 60 seconds", async () => {
+    await run(MEMBERS, context("/members/a", signedIn));
+    await run(MEMBERS, context("/members/b", signedIn));
+    expect(calls("/")).toBe(1);
+  });
+
+  it("marks an allowed protected response private, no-store", async () => {
+    const { response } = await run(MEMBERS, context("/members", signedIn));
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  });
+
+  it("keeps a Cache-Control header the page set", async () => {
+    const { response } = await run(
+      MEMBERS,
+      context("/members", signedIn),
+      page({ "Cache-Control": "private, max-age=10" }),
+    );
+    expect(response.headers.get("Cache-Control")).toBe("private, max-age=10");
+  });
+
+  it("marks a response with immutable headers too", async () => {
+    const next = vi.fn<MiddlewareNext>(async () => {
+      const upstream = Response.redirect("https://site.example/elsewhere");
+      expect(() => upstream.headers.set("x", "y")).toThrow();
+      return upstream;
+    });
+    const { response } = await run(
+      MEMBERS,
+      context("/members", signedIn),
+      next,
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("Location")).toBe(
+      "https://site.example/elsewhere",
+    );
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  });
+
+  it("redirects to deniedUrl when an active subscription is required and there is none", async () => {
+    const { response, next, ctx } = await run(
+      [{ paths: ["/gold/*"], activeSubscription: true }],
+      context("/gold", signedIn),
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("Location")).toBe("/upgrade");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(next).not.toHaveBeenCalled();
+    expect(ctx.locals.foxy?.subscriptionCodes).toEqual([]);
+    expect(calls(SUBSCRIPTIONS_PATH)).toBe(1);
+  });
+
+  it("defaults deniedUrl to signInUrl", async () => {
+    const { response } = await run(
+      [{ paths: ["/gold/*"], activeSubscription: true }],
+      context("/gold", signedIn),
+      page(),
+      { deniedUrl: undefined },
+    );
+    expect(response.headers.get("Location")).toBe("/sign-in");
+  });
+
+  it("allows any active subscription for activeSubscription: true", async () => {
+    routes[SUBSCRIPTIONS_PATH] = () => subscriptions(subscription([]));
+    const { next } = await run(
+      [{ paths: ["/gold/*"], activeSubscription: true }],
+      context("/gold", signedIn),
+    );
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows a subscription whose item code matches", async () => {
+    routes[SUBSCRIPTIONS_PATH] = () =>
+      subscriptions(subscription(["silver"]), subscription(["x", "gold"]));
+    const { next, ctx } = await run(
+      [{ paths: ["/gold/*"], activeSubscription: { code: "gold" } }],
+      context("/gold/a", signedIn),
+    );
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(ctx.locals.foxy?.subscriptionCodes).toEqual(["silver", "x", "gold"]);
+  });
+
+  it("denies when no subscription item has the code", async () => {
+    routes[SUBSCRIPTIONS_PATH] = () =>
+      subscriptions(subscription(["silver", "golden"]));
+    const { response } = await run(
+      [{ paths: ["/gold/*"], activeSubscription: { code: "gold" } }],
+      context("/gold", signedIn),
+    );
+    expect(response.headers.get("Location")).toBe("/upgrade");
+  });
+
+  it("ignores subscriptions the API reports as inactive", async () => {
+    routes[SUBSCRIPTIONS_PATH] = () =>
+      subscriptions(subscription(["gold"], false));
+    const { response, ctx } = await run(
+      [{ paths: ["/gold/*"], activeSubscription: { code: "gold" } }],
+      context("/gold", signedIn),
+    );
+    expect(response.headers.get("Location")).toBe("/upgrade");
+    expect(ctx.locals.foxy?.subscriptionCodes).toEqual([]);
+  });
+
+  it.each([
+    ["no _embedded", {}],
+    ["a list that is not an array", { _embedded: { "fx:subscriptions": {} } }],
+    [
+      "items that are not an array",
+      {
+        _embedded: {
+          "fx:subscriptions": [
+            {
+              is_active: true,
+              _embedded: {
+                "fx:transaction_template": {
+                  _embedded: { "fx:items": { code: "gold" } },
+                },
+              },
+            },
+          ],
+        },
+      },
+    ],
+    [
+      "a code that is not a string",
+      {
+        _embedded: {
+          "fx:subscriptions": [
+            {
+              is_active: true,
+              _embedded: {
+                "fx:transaction_template": {
+                  _embedded: { "fx:items": [{ code: ["gold"] }] },
+                },
+              },
+            },
+          ],
+        },
+      },
+    ],
+  ])("denies on a malformed subscription list (%s)", async (_label, body) => {
+    routes[SUBSCRIPTIONS_PATH] = () => json(body);
+    const { response, next } = await run(
+      [{ paths: ["/gold/*"], activeSubscription: { code: "gold" } }],
+      context("/gold", signedIn),
+    );
+    expect(response.headers.get("Location")).toBe("/upgrade");
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("denies when the attribute has another value", async () => {
+    routes[ATTRIBUTES_PATH] = () => attributes([{ name: "beta", value: "no" }]);
+    const { response, next, ctx } = await run(
+      [{ paths: ["/beta/*"], attribute: { name: "beta", value: "yes" } }],
+      context("/beta", signedIn),
+    );
+    expect(response.headers.get("Location")).toBe("/upgrade");
+    expect(next).not.toHaveBeenCalled();
+    expect(ctx.locals.foxy?.attributes).toEqual({ beta: "no" });
+  });
+
+  it("allows when the attribute has the value", async () => {
+    routes[ATTRIBUTES_PATH] = () =>
+      attributes([
+        { name: "beta", value: "yes" },
+        { name: "beta", value: "no" },
+      ]);
+    const { next, ctx } = await run(
+      [{ paths: ["/beta/*"], attribute: { name: "beta", value: "yes" } }],
+      context("/beta", signedIn),
+    );
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(ctx.locals.foxy?.attributes).toEqual({ beta: "yes" });
+  });
+
+  it("allows any value when the rule names only the attribute", async () => {
+    routes[ATTRIBUTES_PATH] = () => attributes([{ name: "beta", value: "" }]);
+    const { next } = await run(
+      [{ paths: ["/beta/*"], attribute: { name: "beta" } }],
+      context("/beta", signedIn),
+    );
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not mistake inherited object properties for attributes", async () => {
+    for (const name of ["constructor", "__proto__", "toString"]) {
+      const { response } = await run(
+        [{ paths: ["/beta/*"], attribute: { name } }],
+        context("/beta", signedIn),
+      );
+      expect(response.headers.get("Location"), name).toBe("/upgrade");
+    }
+  });
+
+  it("denies on a malformed attribute list", async () => {
+    routes[ATTRIBUTES_PATH] = () =>
+      json({ _embedded: { "fx:attributes": "beta" } });
+    const { response } = await run(
+      [{ paths: ["/beta/*"], attribute: { name: "beta" } }],
+      context("/beta", signedIn),
+    );
+    expect(response.headers.get("Location")).toBe("/upgrade");
+  });
+
+  it("requires both conditions when a rule has both", async () => {
+    const rule: MemberRule = {
+      paths: ["/vip/*"],
+      activeSubscription: { code: "gold" },
+      attribute: { name: "beta", value: "yes" },
+    };
+    routes[SUBSCRIPTIONS_PATH] = () => subscriptions(subscription(["gold"]));
+    routes[ATTRIBUTES_PATH] = () => attributes([{ name: "beta", value: "no" }]);
+    expect(
+      (await run([rule], context("/vip", signedIn))).response.headers.get(
+        "Location",
+      ),
+    ).toBe("/upgrade");
+
+    clearCacheForTests();
+    routes[SUBSCRIPTIONS_PATH] = () => subscriptions();
+    routes[ATTRIBUTES_PATH] = () =>
+      attributes([{ name: "beta", value: "yes" }]);
+    expect(
+      (await run([rule], context("/vip", signedIn))).response.headers.get(
+        "Location",
+      ),
+    ).toBe("/upgrade");
+
+    clearCacheForTests();
+    routes[SUBSCRIPTIONS_PATH] = () => subscriptions(subscription(["gold"]));
+    const { next } = await run([rule], context("/vip", signedIn));
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets the first matching rule decide", async () => {
+    const rules: MemberRule[] = [
+      { paths: ["/members/gold/*"], activeSubscription: true },
+      { paths: ["/members/*"] },
+    ];
+    const gold = await run(rules, context("/members/gold/a", signedIn));
+    expect(gold.response.headers.get("Location")).toBe("/upgrade");
+    const plain = await run(rules, context("/members/a", signedIn));
+    expect(plain.next).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers 503 when the Customer API fails on a protected path", async () => {
+    routes["/"] = () => json({ message: "boom" }, 500);
+    const { response, next } = await run(
+      MEMBERS,
+      context("/members", signedIn),
+    );
+    expect(response.status).toBe(503);
+    expect(await response.text()).toBe("Service unavailable");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 when the Customer API cannot be reached", async () => {
+    fetchMock.mockRejectedValue(
+      new DOMException("The operation timed out.", "TimeoutError"),
+    );
+    const { response, next } = await run(
+      MEMBERS,
+      context("/members", signedIn),
+    );
+    expect(response.status).toBe(503);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 when a condition cannot be checked", async () => {
+    routes[SUBSCRIPTIONS_PATH] = () => json({}, 502);
+    const { response, next } = await run(
+      [{ paths: ["/gold/*"], activeSubscription: true }],
+      context("/gold", signedIn),
+    );
+    expect(response.status).toBe(503);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("treats a malformed customer as a failure", async () => {
+    routes["/"] = () => json({ id: "7", email: 5 });
+    const { response } = await run(MEMBERS, context("/members", signedIn));
+    expect(response.status).toBe(503);
+  });
+
+  it("redirects to sign-in when the Customer API answers 401", async () => {
+    routes["/"] = () => json({}, 401);
+    const { response, next, ctx } = await run(
+      MEMBERS,
+      context("/members/x", signedIn),
+    );
+    expect(response.headers.get("Location")).toBe(
+      "/sign-in?redirect=%2Fmembers%2Fx",
+    );
+    expect(next).not.toHaveBeenCalled();
+    expect(ctx.locals.foxy?.customer).toBeNull();
+  });
+
+  it("redirects to sign-in when a condition check answers 401", async () => {
+    routes[SUBSCRIPTIONS_PATH] = () => json({}, 401);
+    const { response } = await run(
+      [{ paths: ["/gold/*"], activeSubscription: true }],
+      context("/gold", signedIn),
+    );
+    expect(response.headers.get("Location")).toBe("/sign-in?redirect=%2Fgold");
+  });
+
+  it("lets an unprotected path through when the Customer API fails", async () => {
+    routes["/"] = () => json({}, 500);
+    const { next, ctx, response } = await run(
+      MEMBERS,
+      context("/about", signedIn),
+    );
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(ctx.locals.foxy?.customer).toBeNull();
+    expect(response.headers.get("Cache-Control")).toBeNull();
+  });
+
+  it("sets empty locals and skips the API without a session", async () => {
+    const { next, ctx } = await run(MEMBERS, context("/about"));
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(ctx.locals.foxy).toEqual({
+      customer: null,
+      subscriptionCodes: null,
+      attributes: null,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("loads the customer on unprotected paths and keeps that response private", async () => {
+    const { next, ctx, response } = await run(
+      MEMBERS,
+      context("/about", signedIn),
+    );
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(ctx.locals.foxy?.customer?.email).toBe("member@example.com");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  });
+
+  describe("path handling", () => {
+    it.each([
+      "/members",
+      "/members/",
+      "//members/x",
+      "/members//x",
+      "/%6Dembers/x",
+      "/%256Dembers/x",
+      "/members%2Fx",
+      "/members/%252e%252e/x",
+      "/x/%252e%252e/members/y",
+    ])("protects %s", async (path) => {
+      const { response, next } = await run(MEMBERS, context(path));
+      expect(response.status).toBe(302);
+      expect(response.headers.get("Location")).toMatch(/^\/sign-in\?redirect=/);
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      "/membership",
+      "/MEMBERS/x",
+      "/about/members",
+      "/members/%2e%2e/x",
+    ])("does not protect %s", async (path) => {
+      const { next } = await run(MEMBERS, context(path));
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it("also checks the raw request path, which the router may match instead", async () => {
+      // Astro resolves "/members/%252e%252e/x" to "/x" in context.url while its
+      // router matches "/members/../x", for example against /members/[...slug].
+      const ctx = context("/x", undefined, {
+        request: new Request("https://site.example/members/%252e%252e/x?a=1"),
+      });
+      const { response, next } = await run(MEMBERS, ctx);
+      expect(response.status).toBe(302);
+      expect(response.headers.get("Location")).toBe("/sign-in?redirect=%2Fx");
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it("answers 400 when the raw request path cannot be decoded", async () => {
+      const ctx = context("/x", undefined, {
+        request: new Request("https://site.example/members/%zz"),
+      });
+      const { response, next } = await run(MEMBERS, ctx);
+      expect(response.status).toBe(400);
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it("answers 400 for a path that cannot be decoded", async () => {
+      for (const path of ["/members/%zz", "/about/%E0%A4%A"]) {
+        const { response, next } = await run(MEMBERS, context(path));
+        expect(response.status, path).toBe(400);
+        expect(next).not.toHaveBeenCalled();
+      }
+    });
+
+    it("answers 400 for a path encoded too many times", async () => {
+      let deep = "/%61";
+      for (let i = 0; i < 10; i++) deep = deep.replace("%", "%25");
+      const { response } = await run(MEMBERS, context(deep));
+      expect(response.status).toBe(400);
+    });
+
+    it("never gates the sign-in or denied page", async () => {
+      const everything: MemberRule[] = [
+        { paths: ["/*"], activeSubscription: true },
+      ];
+      for (const path of ["/sign-in", "/sign-in/", "/upgrade", "/upgrade/"]) {
+        const { next } = await run(everything, context(path));
+        expect(next, path).toHaveBeenCalledTimes(1);
+      }
+      const { response } = await run(everything, context("/other"));
+      expect(response.headers.get("Location")).toBe(
+        "/sign-in?redirect=%2Fother",
+      );
+    });
+
+    it("compares the sign-in page by path, ignoring its query", async () => {
+      const { next } = await run(
+        [{ paths: ["/*"] }],
+        context("/account?view=x"),
+        page(),
+        { signInUrl: "/account?view=sign-in" },
+      );
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not exempt a path that only resolves to the sign-in page", async () => {
+      const { response, next } = await run(
+        MEMBERS,
+        context("/members/%252e%252e/sign-in"),
+      );
+      expect(response.status).toBe(302);
+      expect(next).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("prerendered pages", () => {
+    it("does not read cookies and lets unprotected pages through", async () => {
+      const ctx = context("/about", signedIn, { isPrerendered: true });
+      const { next } = await run(MEMBERS, ctx);
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(ctx.cookies.get).not.toHaveBeenCalled();
+      expect(ctx.locals.foxy?.customer).toBeNull();
+    });
+
+    it("fails closed and warns for a protected prerendered page", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const ctx = context("/members", signedIn, { isPrerendered: true });
+      const { response, next } = await run(MEMBERS, ctx);
+      expect(response.headers.get("Location")).toBe(
+        "/sign-in?redirect=%2Fmembers",
+      );
+      expect(next).not.toHaveBeenCalled();
+      expect(ctx.cookies.get).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).toContain("/members");
+      expect(String(warn.mock.calls[0][0])).toContain("prerender = false");
+    });
+  });
+
+  describe("options", () => {
+    it.each<[string, Partial<MembersOptions>]>([
+      ["a store with a path", { store: "example.foxycart.com/x" }],
+      ["a relative sign-in URL", { signInUrl: "sign-in" }],
+      ["a protocol-relative sign-in URL", { signInUrl: "//evil.example" }],
+      ["a non-http denied URL", { deniedUrl: "javascript:alert(1)" }],
+      ["a negative cacheSeconds", { cacheSeconds: -1 }],
+      ["a bad pattern", { rules: [{ paths: ["/a/*/b"] }] }],
+      ["a rule without paths", { rules: [{ paths: [] }] }],
+      [
+        "an empty subscription code",
+        { rules: [{ paths: ["/a"], activeSubscription: { code: "" } }] },
+      ],
+      [
+        "an empty attribute name",
+        { rules: [{ paths: ["/a"], attribute: { name: "" } }] },
+      ],
+    ])("rejects %s", (_label, extra) => {
+      expect(() => foxyMembers(options(MEMBERS, extra))).toThrow(TypeError);
+    });
+  });
+});
+
+describe("getCustomer", () => {
+  it("returns the signed-in customer, sharing the cache", async () => {
+    const ctx = context("/anything", signedIn);
+    const customer = await getCustomer(ctx as unknown as APIContext, {
+      store: STORE,
+      fetch: fetchMock,
+    });
+    expect(customer).toEqual({
+      id: 7,
+      email: "member@example.com",
+      first_name: "Ada",
+      last_name: "Lovelace",
+    });
+    await run(MEMBERS, context("/members", signedIn));
+    expect(calls("/")).toBe(1);
+  });
+
+  it("returns null without a session, on 401 and on failure", async () => {
+    const opts = { store: STORE, fetch: fetchMock };
+    expect(
+      await getCustomer(context("/a") as unknown as APIContext, opts),
+    ).toBeNull();
+    routes["/"] = () => json({}, 401);
+    expect(
+      await getCustomer(context("/a", signedIn) as unknown as APIContext, opts),
+    ).toBeNull();
+    routes["/"] = () => json({}, 500);
+    expect(
+      await getCustomer(context("/a", signedIn) as unknown as APIContext, opts),
+    ).toBeNull();
+  });
+});
+
+describe("requireCustomer", () => {
+  const opts = () => options([]);
+
+  it("returns null and sets locals when the customer may see the page", async () => {
+    const ctx = context("/page", signedIn, {
+      response: { headers: new Headers() },
+    });
+    const result = await requireCustomer(ctx as unknown as APIContext, opts());
+    expect(result).toBeNull();
+    expect(ctx.locals.foxy?.customer?.id).toBe(7);
+    expect(ctx.response?.headers.get("Cache-Control")).toBe(
+      "private, no-store",
+    );
+  });
+
+  it("keeps a Cache-Control header the page set", async () => {
+    const ctx = context("/page", signedIn, {
+      response: { headers: new Headers({ "Cache-Control": "no-cache" }) },
+    });
+    await requireCustomer(ctx as unknown as APIContext, opts());
+    expect(ctx.response?.headers.get("Cache-Control")).toBe("no-cache");
+  });
+
+  it("returns a sign-in redirect without a session", async () => {
+    const result = await requireCustomer(
+      context("/page?x=1") as unknown as APIContext,
+      opts(),
+    );
+    expect(result?.status).toBe(302);
+    expect(result?.headers.get("Location")).toBe(
+      "/sign-in?redirect=%2Fpage%3Fx%3D1",
+    );
+  });
+
+  it("fails closed on a prerendered page without reading cookies", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const ctx = context("/page", signedIn, { isPrerendered: true });
+    const result = await requireCustomer(ctx as unknown as APIContext, opts());
+    expect(result?.headers.get("Location")).toBe("/sign-in?redirect=%2Fpage");
+    expect(ctx.cookies.get).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects an invalid rule", async () => {
+    await expect(
+      requireCustomer(
+        context("/page", signedIn) as unknown as APIContext,
+        opts(),
+        {
+          attribute: { name: "" },
+        },
+      ),
+    ).rejects.toThrow(TypeError);
+  });
+
+  it("returns a denied redirect when the rule is not met", async () => {
+    const result = await requireCustomer(
+      context("/page", signedIn) as unknown as APIContext,
+      opts(),
+      { activeSubscription: { code: "gold" } },
+    );
+    expect(result?.headers.get("Location")).toBe("/upgrade");
+  });
+
+  it("returns 503 when the Customer API fails", async () => {
+    routes["/"] = () => json({}, 500);
+    const result = await requireCustomer(
+      context("/page", signedIn) as unknown as APIContext,
+      opts(),
+    );
+    expect(result?.status).toBe(503);
+  });
+});
