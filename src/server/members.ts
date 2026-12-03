@@ -8,10 +8,12 @@ import {
 import {
   baseVariants,
   matchPath,
+  MAX_FORMS,
   normaliseBase,
   pathForms,
   stripBase,
   validatePattern,
+  type Base,
 } from "./match";
 
 /**
@@ -28,7 +30,7 @@ export interface MemberRule {
    * everything below it). Case-sensitive. A rule matches with or without the
    * site's `base`: with base `/shop`, `/members/*` and `/shop/members/*` are
    * the same rule, and both cover `/members/x`, `/shop/members/x` and
-   * `/shop/shop/members/x`, which Astro serves as the same page.
+   * `/shop/shop/members/x`, which Astro's router may serve as the same page.
    */
   paths: string[];
   /**
@@ -49,21 +51,32 @@ export interface MemberRule {
 export interface MembersOptions {
   /** Store domain, such as `example.foxycart.com`. */
   store: string;
-  /** Sign-in page, such as `/sign-in`. Signed-out visitors go here with `?redirect=<path>`. */
+  /**
+   * Sign-in page, such as `/sign-in`. Signed-out visitors go here with
+   * `?redirect=<path>`. It is never gated, in any form Astro serves it as:
+   * with or without the base (also repeated), and with `.html` or
+   * `/index.html`. So if a site has both a `sign-in.html` page and a separate
+   * protected `sign-in` page, both are treated as the sign-in page and
+   * neither is gated.
+   */
   signInUrl: string;
-  /** Where signed-in customers who do not meet a rule go. Default: `signInUrl`. */
+  /** Where signed-in customers who do not meet a rule go. Default: `signInUrl`. Never gated, like `signInUrl`. */
   deniedUrl?: string;
   /**
    * Checked in order; the first rule with a matching path decides. A request
    * whose path can be read as more than one path must satisfy the deciding
    * rule of each: `/members%2Fx` is checked as `/members%2Fx` and
    * `/members/x`, and `/members.html` and `/members/index.html` also as
-   * `/members`, because Astro serves them as that page.
+   * `/members`, because Astro serves them as that page. A request path
+   * longer than 2048 characters, or with more than 4 `.html` suffixes or
+   * repeated bases, is answered 400.
    */
   rules: MemberRule[];
   /**
    * The site's `base`, such as `/shop`. Default: Astro's
-   * `import.meta.env.BASE_URL`, or `/` when that is not available.
+   * `import.meta.env.BASE_URL`, or `/` when that is not available. A missing
+   * leading slash is added, as Astro does. A base with escapes, such as
+   * `/tienda-%C3%B1`, also matches its decoded spelling.
    */
   base?: string;
   /**
@@ -110,8 +123,7 @@ interface Config {
   deniedUrl: string;
   /** With every pattern's base removed (see `MemberRule.paths`). */
   rules: MemberRule[];
-  /** As `/shop`, or `""` for the root. */
-  base: string;
+  base: Base;
 }
 
 /** The parts of Astro's context the members code uses. */
@@ -144,17 +156,11 @@ export function foxyMembers(options: MembersOptions): MiddlewareHandler {
     // Astro's decoded `context.url` and of the raw request path, including
     // the exact path Astro's router matches (see `pathForms`), each also with
     // the site base removed. Each form's deciding rule is enforced. Paths
-    // with dot segments, backslashes or NULs are refused outright.
+    // with dot segments, backslashes or NULs are refused outright, and so
+    // are paths too long or with too many forms to check.
     let paths: string[];
     try {
-      paths = [
-        ...new Set(
-          [
-            ...pathForms(context.url.pathname, { decoded: true }),
-            ...pathForms(new URL(context.request.url).pathname),
-          ].flatMap((form) => baseVariants(form, config.base)),
-        ),
-      ];
+      paths = requestPaths(context, config.base);
     } catch {
       return new Response("Bad Request", {
         status: 400,
@@ -246,6 +252,28 @@ export async function requireCustomer(
   return null;
 }
 
+/**
+ * Every form of the request path that rules are checked against. Throws a
+ * `URIError` for a path that is malformed, too long, or has more than
+ * `MAX_FORMS` forms.
+ */
+function requestPaths(context: APIContext, base: Base): string[] {
+  const forms = new Set([
+    ...pathForms(context.url.pathname, { decoded: true }),
+    ...pathForms(new URL(context.request.url).pathname),
+  ]);
+  const paths = new Set<string>();
+  for (const form of forms) {
+    for (const path of baseVariants(form, base)) {
+      paths.add(path);
+      if (paths.size > MAX_FORMS) {
+        throw new URIError("Foxy members: the path has too many forms.");
+      }
+    }
+  }
+  return [...paths];
+}
+
 function emptyLocals(): FoxyLocals {
   return { customer: null, subscriptionCodes: null, attributes: null };
 }
@@ -275,10 +303,12 @@ function resolveOptions(options: MembersOptions): Config {
   if (typeof options !== "object" || options === null) {
     throw new TypeError("Foxy members: options are required.");
   }
-  const signInUrl = validateUrl("signInUrl", options.signInUrl);
+  const base = normaliseBase(options.base ?? siteBase());
+  const signInUrl = validateUrl("signInUrl", options.signInUrl, base);
   const deniedUrl = validateUrl(
     "deniedUrl",
     options.deniedUrl ?? options.signInUrl,
+    base,
   );
   if (!Array.isArray(options.rules)) {
     throw new TypeError(`Foxy members: "rules" must be an array.`);
@@ -297,7 +327,6 @@ function resolveOptions(options: MembersOptions): Config {
     rule.paths.forEach(validatePattern);
     validateConditions(rule);
   }
-  const base = normaliseBase(options.base ?? siteBase());
   // A copy, so later changes to the caller's objects cannot loosen a rule.
   const rules = structuredClone(options.rules).map((rule) => ({
     ...rule,
@@ -308,10 +337,15 @@ function resolveOptions(options: MembersOptions): Config {
 
 /** Astro's `base` as the build sees it, or `/` outside Vite. */
 function siteBase(): string {
-  const env = (import.meta as { env?: { BASE_URL?: unknown } }).env;
-  return typeof env?.BASE_URL === "string" && env.BASE_URL !== ""
-    ? env.BASE_URL
-    : "/";
+  let base: unknown;
+  try {
+    // Written out in full so Vite replaces it; `import.meta.env` held in a
+    // variable is not kept in step with the configured base in every setup.
+    base = import.meta.env.BASE_URL;
+  } catch {
+    // Outside Vite, `import.meta.env` does not exist.
+  }
+  return typeof base === "string" && base !== "" ? base : "/";
 }
 
 /**
@@ -319,7 +353,7 @@ function siteBase(): string {
  * fragment, whose path decodes cleanly: an exemption that could not be
  * computed would make the page redirect to itself.
  */
-function validateUrl(name: string, value: unknown): string {
+function validateUrl(name: string, value: unknown, base: Base): string {
   if (typeof value === "string" && !value.includes("#")) {
     let url: URL | null = null;
     try {
@@ -336,10 +370,10 @@ function validateUrl(name: string, value: unknown): string {
     }
     if (url) {
       try {
-        pathForms(url.pathname);
+        targetPaths(url.pathname, base);
       } catch {
         throw new TypeError(
-          `Foxy members: "${name}" has a path that does not decode cleanly (a malformed %-escape, a dot segment, a backslash or a NUL): ${JSON.stringify(value)}.`,
+          `Foxy members: "${name}" has a path that does not decode cleanly (a malformed %-escape, a dot segment, a backslash, a NUL, or too many repeated bases or .html suffixes): ${JSON.stringify(value)}.`,
         );
       }
       return value;
@@ -388,16 +422,34 @@ function withoutTrailingSlash(path: string): string {
 
 /**
  * Every form of a sign-in or denied URL's path on this site (see
- * `pathForms`, with and without the base, without a trailing slash), or
- * none when it points elsewhere. Its path was checked when the options were
- * resolved, so it decodes.
+ * `pathForms`, without a trailing slash), or none when it points elsewhere.
+ * A site with a base may serve `/sign-in`, `/shop/sign-in` and
+ * `/shop/shop/sign-in` as the same page, so each form is also taken without
+ * the base and with it added once and twice. (Astro's dev server served the
+ * first two and answered 404 for the third.) Its path was checked when the
+ * options were resolved, so it decodes.
  */
-function sitePaths(target: string, url: URL, base: string): string[] {
+function sitePaths(target: string, url: URL, base: Base): string[] {
   const resolved = new URL(target, url);
   if (resolved.origin !== url.origin) return [];
-  return pathForms(resolved.pathname)
-    .flatMap((form) => baseVariants(form, base))
-    .map(withoutTrailingSlash);
+  return targetPaths(resolved.pathname, base);
+}
+
+function targetPaths(pathname: string, base: Base): string[] {
+  const paths = new Set<string>();
+  for (const form of pathForms(pathname)) {
+    const variants = baseVariants(form, base);
+    const bare = variants[variants.length - 1];
+    const prefixes = [
+      "",
+      ...base,
+      ...base.flatMap((outer) => base.map((inner) => outer + inner)),
+    ];
+    for (const path of [...variants, ...prefixes.map((p) => p + bare)]) {
+      paths.add(withoutTrailingSlash(path));
+    }
+  }
+  return [...paths];
 }
 
 /**

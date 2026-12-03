@@ -169,33 +169,85 @@ describe("pathForms", () => {
   });
 });
 
+describe("path limits", () => {
+  it("throws for a path longer than 2048 characters, before decoding", () => {
+    expect(() => pathForms("/" + "a".repeat(2048))).toThrow(URIError);
+    expect(pathForms("/" + "a".repeat(2047))).toHaveLength(1);
+  });
+
+  it("strips at most 4 .html suffixes", () => {
+    expect(pathForms("/a" + ".html".repeat(4))).toHaveLength(5);
+    expect(() => pathForms("/a" + ".html".repeat(5))).toThrow(URIError);
+    expect(() => pathForms("/a/index.html" + ".html".repeat(4))).toThrow(
+      URIError,
+    );
+  });
+});
+
 describe("site base", () => {
   it("normalises a base", () => {
-    expect(normaliseBase("/")).toBe("");
-    expect(normaliseBase("/shop")).toBe("/shop");
-    expect(normaliseBase("/shop/")).toBe("/shop");
-    for (const base of ["", "shop", "//shop"]) {
+    expect(normaliseBase("/")).toEqual([]);
+    expect(normaliseBase("/shop")).toEqual(["/shop"]);
+    expect(normaliseBase("/shop/")).toEqual(["/shop"]);
+    expect(normaliseBase("shop")).toEqual(["/shop"]);
+    expect(normaliseBase("shop/")).toEqual(["/shop"]);
+    for (const base of [
+      "",
+      " ",
+      "//shop",
+      "/shop/../x",
+      "/a/%2e%2e",
+      "/./shop",
+      "/shop\\x",
+      "/shop\0",
+      "/shop%zz",
+    ]) {
       expect(() => normaliseBase(base), base).toThrow(TypeError);
     }
   });
 
+  it("keeps both the encoded and the decoded spelling", () => {
+    expect(normaliseBase("/tienda-%C3%B1")).toEqual([
+      "/tienda-%C3%B1",
+      "/tienda-ñ",
+    ]);
+    expect(normaliseBase("/tienda-ñ")).toEqual(["/tienda-ñ", "/tienda-%C3%B1"]);
+    expect(normaliseBase("/my%20shop/")).toEqual(["/my%20shop", "/my shop"]);
+  });
+
   it("strips the base once, as Astro's router does", () => {
-    expect(stripBase("/shop/members", "/shop")).toBe("/members");
-    expect(stripBase("/shop", "/shop")).toBe("/");
-    expect(stripBase("/shop/", "/shop")).toBe("/");
-    expect(stripBase("/shopping/x", "/shop")).toBe("/shopping/x");
-    expect(stripBase("/members", "/shop")).toBe("/members");
-    expect(stripBase("/shop/members", "")).toBe("/shop/members");
+    const shop = normaliseBase("/shop");
+    expect(stripBase("/shop/members", shop)).toBe("/members");
+    expect(stripBase("/shop", shop)).toBe("/");
+    expect(stripBase("/shop/", shop)).toBe("/");
+    expect(stripBase("/shopping/x", shop)).toBe("/shopping/x");
+    expect(stripBase("/members", shop)).toBe("/members");
+    expect(stripBase("/shop/members", [])).toBe("/shop/members");
+  });
+
+  it("strips either spelling of an encoded base", () => {
+    const base = normaliseBase("/tienda-%C3%B1");
+    expect(stripBase("/tienda-ñ/members", base)).toBe("/members");
+    expect(stripBase("/tienda-%C3%B1/members", base)).toBe("/members");
   });
 
   it("lists every step of removing the base", () => {
-    expect(baseVariants("/shop/shop/members/x", "/shop")).toEqual([
+    const shop = normaliseBase("/shop");
+    expect(baseVariants("/shop/shop/members/x", shop)).toEqual([
       "/shop/shop/members/x",
       "/shop/members/x",
       "/members/x",
     ]);
-    expect(baseVariants("/members/x", "/shop")).toEqual(["/members/x"]);
-    expect(baseVariants("/shop/x", "")).toEqual(["/shop/x"]);
+    expect(baseVariants("/members/x", shop)).toEqual(["/members/x"]);
+    expect(baseVariants("/shop/x", [])).toEqual(["/shop/x"]);
+  });
+
+  it("strips at most 4 repeated bases", () => {
+    const shop = normaliseBase("/shop");
+    expect(baseVariants("/shop".repeat(4) + "/x", shop)).toHaveLength(5);
+    expect(() => baseVariants("/shop".repeat(5) + "/x", shop)).toThrow(
+      URIError,
+    );
   });
 });
 

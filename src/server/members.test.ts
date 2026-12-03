@@ -878,6 +878,15 @@ describe("foxyMembers", () => {
       }
     });
 
+    it("lets deniedUrl /upgrade.html through", async () => {
+      for (const path of ["/upgrade.html", "/upgrade"]) {
+        const { next } = await run(everything, context(path), page(), {
+          deniedUrl: "/upgrade.html",
+        });
+        expect(next, path).toHaveBeenCalledTimes(1);
+      }
+    });
+
     it("still gates other pages", async () => {
       const { response } = await run(everything, context("/other"), page(), {
         signInUrl: "/sign-in.html",
@@ -952,8 +961,8 @@ describe("foxyMembers", () => {
       expect(next).toHaveBeenCalledTimes(1);
     });
 
-    it("exempts the sign-in page with or without the base", async () => {
-      for (const path of ["/shop/sign-in", "/sign-in"]) {
+    it("exempts the sign-in page with, without and with a doubled base", async () => {
+      for (const path of ["/shop/sign-in", "/sign-in", "/shop/shop/sign-in"]) {
         const { next } = await run(
           [{ paths: ["/*"] }],
           context(path),
@@ -962,15 +971,15 @@ describe("foxyMembers", () => {
         );
         expect(next, path).toHaveBeenCalledTimes(1);
       }
-      // A doubled base is not the configured page; it redirects there once.
-      const doubled = await run(
+      // Three bases is past what is exempt; it redirects there once.
+      const tripled = await run(
         [{ paths: ["/*"] }],
-        context("/shop/shop/sign-in"),
+        context("/shop/shop/shop/sign-in"),
         page(),
         shop,
       );
-      expect(doubled.response.headers.get("Location")).toBe(
-        "/shop/sign-in?redirect=%2Fshop%2Fshop%2Fsign-in",
+      expect(tripled.response.headers.get("Location")).toBe(
+        "/shop/sign-in?redirect=%2Fshop%2Fshop%2Fshop%2Fsign-in",
       );
       const { response } = await run(
         [{ paths: ["/*"] }],
@@ -1017,6 +1026,157 @@ describe("foxyMembers", () => {
         context("/shop/members/x"),
       );
       expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads the base from BASE_URL when it is set", async () => {
+      vi.stubEnv("BASE_URL", "/shop");
+      try {
+        const { response, next } = await run(
+          [{ paths: ["/shop/members/*"] }],
+          context("/members/x"),
+        );
+        expect(response.status).toBe(302);
+        expect(next).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("exempts a sign-in page written without the base", async () => {
+      const relative = { base: "/shop", signInUrl: "/sign-in" };
+      for (const path of ["/sign-in", "/shop/sign-in", "/shop/shop/sign-in"]) {
+        const { next } = await run(
+          [{ paths: ["/*"] }],
+          context(path),
+          page(),
+          relative,
+        );
+        expect(next, path).toHaveBeenCalledTimes(1);
+      }
+      const { response, next } = await run(
+        [{ paths: ["/*"] }],
+        context("/shop/other"),
+        page(),
+        relative,
+      );
+      expect(response.headers.get("Location")).toBe(
+        "/sign-in?redirect=%2Fshop%2Fother",
+      );
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it("accepts a base without a leading slash, as Astro does", async () => {
+      const { response } = await run(
+        [{ paths: ["/members/*"] }],
+        context("/shop/members/x"),
+        page(),
+        { ...shop, base: "shop" },
+      );
+      expect(response.status).toBe(302);
+      const other = await run(
+        [{ paths: ["/members/*"] }],
+        context("/shop/about"),
+        page(),
+        { ...shop, base: "shop" },
+      );
+      expect(other.next).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["/tienda-%C3%B1", "/tienda-%C3%B1/members/x"],
+      ["/tienda-%C3%B1", "/tienda-ñ/members/x"],
+      ["/tienda-ñ", "/tienda-%C3%B1/members/x"],
+      ["/my%20shop", "/my%20shop/members/x"],
+      ["/my shop", "/my%20shop/members/x"],
+    ])("strips an escaped base %s from %s", async (base, path) => {
+      // The rule is written without the base, so it only matches once the
+      // base is removed.
+      const { response, next } = await run(
+        [{ paths: ["/members/*"] }],
+        context(path),
+        page(),
+        { base },
+      );
+      expect(response.status).toBe(302);
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it("strips an escaped base from a rule written with it", async () => {
+      const { response } = await run(
+        [{ paths: ["/tienda-ñ/members/*"] }],
+        context("/members/x"),
+        page(),
+        { base: "/tienda-%C3%B1" },
+      );
+      expect(response.status).toBe(302);
+    });
+  });
+
+  describe("path limits", () => {
+    const shop = { base: "/shop", signInUrl: "/shop/sign-in" };
+
+    async function badRequest(path: string, rules = MEMBERS) {
+      const { response, next } = await run(rules, context(path), page(), shop);
+      expect(response.status, path).toBe(400);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(next).not.toHaveBeenCalled();
+    }
+
+    it("answers 400 quickly for many repeated bases and .html suffixes", async () => {
+      for (const n of [1000, 100]) {
+        const path = "/shop".repeat(n) + "/members/x" + ".html".repeat(n);
+        const started = performance.now();
+        await badRequest(path);
+        expect(performance.now() - started, String(n)).toBeLessThan(50);
+      }
+    });
+
+    it("answers 400 for 5 .html suffixes, protected or not", async () => {
+      await badRequest("/members/x" + ".html".repeat(5));
+      await badRequest("/about" + ".html".repeat(5));
+    });
+
+    it("answers 400 for 5 repeated bases, protected or not", async () => {
+      await badRequest("/shop".repeat(5) + "/members/x");
+      await badRequest("/shop".repeat(5) + "/about");
+    });
+
+    it("answers 400 for a path longer than 2048 characters", async () => {
+      await badRequest("/about/" + "a".repeat(2048));
+    });
+
+    it("still handles 4 of each", async () => {
+      const { response } = await run(
+        MEMBERS,
+        context("/shop".repeat(4) + "/members/x" + ".html".repeat(4)),
+        page(),
+        shop,
+      );
+      expect(response.status).toBe(302);
+      const other = await run(
+        MEMBERS,
+        context("/shop".repeat(4) + "/about" + ".html".repeat(4)),
+        page(),
+        shop,
+      );
+      expect(other.next).toHaveBeenCalledTimes(1);
+    });
+
+    it("still gates a path with one base and one .html", async () => {
+      const { response } = await run(
+        MEMBERS,
+        context("/shop/members/x.html"),
+        page(),
+        shop,
+      );
+      expect(response.status).toBe(302);
+      const other = await run(
+        MEMBERS,
+        context("/shop/about.html"),
+        page(),
+        shop,
+      );
+      expect(other.next).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -1183,8 +1343,14 @@ describe("foxyMembers", () => {
         { deniedUrl: "https://site.example/up%E0grade" },
       ],
       ["a sign-in URL with an encoded backslash", { signInUrl: "/a%5Cb" }],
-      ["a base without a leading slash", { base: "shop" }],
+      ["an empty base", { base: "" }],
       ["a protocol-relative base", { base: "//shop" }],
+      ["a base with a dot segment", { base: "/shop/.." }],
+      ["a base with a malformed escape", { base: "/shop%zz" }],
+      [
+        "a sign-in URL with 5 .html suffixes",
+        { signInUrl: "/sign-in" + ".html".repeat(5) },
+      ],
       ["a negative cacheSeconds", { cacheSeconds: -1 }],
       ["a bad pattern", { rules: [{ paths: ["/a/*/b"] }] }],
       ["a rule without paths", { rules: [{ paths: [] }] }],

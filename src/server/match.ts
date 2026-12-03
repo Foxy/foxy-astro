@@ -2,11 +2,23 @@
  * Path matching for members rules.
  *
  * Paths are case-sensitive, like Astro's routing: `/members/*` does not match
- * `/MEMBERS/x`. Patterns are full URL paths, including the site's `base`.
+ * `/MEMBERS/x`. Patterns are URL paths matched with or without the site's
+ * `base` (see `stripBase`).
  */
 
 /** How many times a path is decoded before it counts as malformed. Astro uses the same limit. */
 const MAX_DECODES = 10;
+/** Longer request paths are refused before any decoding. */
+const MAX_PATH_LENGTH = 2048;
+/** How many `.html` / `/index.html` suffixes are stripped before a path counts as malformed. */
+const MAX_SUFFIX_STEPS = 4;
+/** How many repeated bases are stripped before a path counts as malformed. */
+const MAX_BASE_STEPS = 4;
+/** The most forms one request may be checked as; more counts as malformed. */
+export const MAX_FORMS = 64;
+
+/** A site base as its spellings without a trailing slash (such as `/shop`); empty for the root. */
+export type Base = readonly string[];
 
 /**
  * Whether `pathname` matches `pattern`. A pattern ending in `/*` matches that
@@ -56,13 +68,15 @@ export function validatePattern(pattern: string): void {
  * - each of those with trailing `/index.html` and `.html` stripped, step by
  *   step until nothing changes, keeping every step: Astro serves
  *   `/members.html`, `/members/index.html` and, in dev, even
- *   `/members.html.html` as `/members`.
+ *   `/members.html.html` as `/members`. More than 4 steps is refused.
  *
  * With `decoded: true` (for a path Astro has already decoded, such as
  * `context.url.pathname`), an escape that does not decode is kept as
  * literal text: `/sale/100%-off` is a valid decoded path.
  *
  * Throws a `URIError`, for the caller to answer 400, when:
+ * - the path is longer than 2048 characters;
+ * - it has more than 4 `.html` / `/index.html` suffixes;
  * - the path is not `decoded` and its first decode fails;
  * - the path is still encoded after 10 decodes;
  * - any decoding stage has a `.` or `..` segment (also as `%2e`), a backslash
@@ -74,6 +88,9 @@ export function pathForms(
   pathname: string,
   options: { decoded?: boolean } = {},
 ): string[] {
+  if (pathname.length > MAX_PATH_LENGTH) {
+    throw new URIError("Foxy members: the path is too long.");
+  }
   const lenient = options.decoded === true;
   const forms = new Set<string>();
   for (const decoder of [decodeURI, decodeURIComponent]) {
@@ -96,34 +113,59 @@ function normalise(path: string): string {
 function htmlVariants(path: string): string[] {
   const variants = [path];
   let current = path;
-  for (;;) {
+  for (let step = 0; ; step++) {
     const next =
       current.replace(/\/index\.html$/, "/").replace(/\.html$/, "") || "/";
     if (next === current) return variants;
+    if (step === MAX_SUFFIX_STEPS) {
+      throw new URIError("Foxy members: the path has too many .html suffixes.");
+    }
     variants.push(next);
     current = next;
   }
 }
 
-/** A site base as `/shop` (no trailing slash), or `""` for the root. */
-export function normaliseBase(base: string): string {
-  if (
-    typeof base !== "string" ||
-    !base.startsWith("/") ||
-    base.startsWith("//")
-  ) {
-    throw new TypeError(
+/**
+ * A site base (such as Astro's `base` or `BASE_URL`) as its spellings: as
+ * given, decoded the way request paths are, and that decoded form
+ * re-encoded, so `/tienda-%C3%B1` and `/tienda-ñ` both apply. A missing
+ * leading slash is added, as Astro does; trailing slashes are dropped. `/`
+ * gives no spellings. Throws a `TypeError` for an empty base, a base that
+ * starts with `//`, or one that does not decode cleanly (a malformed escape,
+ * a dot segment, a backslash or a NUL).
+ */
+export function normaliseBase(base: string): Base {
+  const invalid = () =>
+    new TypeError(
       `Foxy members: "base" must be a path such as "/" or "/shop", got ${JSON.stringify(base)}.`,
     );
+  if (typeof base !== "string" || base.trim() === "") throw invalid();
+  const withSlash = base.startsWith("/") ? base : "/" + base;
+  if (withSlash.startsWith("//")) throw invalid();
+  const trimmed = withSlash.replace(/\/+$/, "");
+  if (trimmed === "") return [];
+  const spellings = new Set([trimmed]);
+  try {
+    for (const decoder of [decodeURI, decodeURIComponent]) {
+      const decoded = decodeRepeatedly(trimmed, decoder, false);
+      spellings.add(decoded);
+      spellings.add(encodeURI(decoded));
+    }
+  } catch {
+    throw invalid();
   }
-  return base.replace(/\/+$/, "");
+  return [...spellings];
 }
 
-/** `path` with the site base removed once, as Astro's router does; unchanged when it does not start with the base. */
-export function stripBase(path: string, base: string): string {
-  if (base === "") return path;
-  if (path === base || path === base + "/") return "/";
-  if (path.startsWith(base + "/")) return path.slice(base.length);
+/**
+ * `path` with the site base removed once, as Astro's router does; unchanged
+ * when it does not start with any spelling of the base.
+ */
+export function stripBase(path: string, base: Base): string {
+  for (const spelling of base) {
+    if (path === spelling || path === spelling + "/") return "/";
+    if (path.startsWith(spelling + "/")) return path.slice(spelling.length);
+  }
   return path;
 }
 
@@ -131,14 +173,17 @@ export function stripBase(path: string, base: string): string {
  * `path` and each step of removing the site base until it no longer applies.
  * Astro removes the base before routing and again inside its router, and
  * also routes a path without the base, so `/shop/shop/a`, `/shop/a` and `/a`
- * can all be served as the page `/a`.
+ * may all be served as the page `/a`. Throws a `URIError` past 4 steps.
  */
-export function baseVariants(path: string, base: string): string[] {
+export function baseVariants(path: string, base: Base): string[] {
   const variants = [path];
   let current = path;
-  for (;;) {
+  for (let step = 0; ; step++) {
     const next = stripBase(current, base);
     if (next === current) return variants;
+    if (step === MAX_BASE_STEPS) {
+      throw new URIError("Foxy members: the path repeats the base too often.");
+    }
     variants.push(next);
     current = next;
   }
