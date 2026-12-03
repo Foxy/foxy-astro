@@ -1,0 +1,59 @@
+/**
+ * Where to go after signing in. The current URL's `redirect` parameter wins
+ * when it is a path on the same site; anything else in it is ignored, so a
+ * crafted link cannot send the customer to another site. Otherwise
+ * `fallback`, which the page author chose, when it is an http(s) URL or a
+ * path. Returns null when there is neither.
+ */
+export function redirectTarget(
+  currentUrl: URL,
+  fallback?: string,
+): string | null {
+  const requested = sameSitePath(
+    currentUrl.searchParams.get("redirect"),
+    currentUrl,
+  );
+  if (requested) return requested;
+  return fallback ? fallbackTarget(fallback, currentUrl) : null;
+}
+
+/** `value` as path, query and fragment when it is a path on `base`'s site. */
+function sameSitePath(value: string | null, base: URL): string | null {
+  if (
+    !value ||
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    value.includes("\\") ||
+    // URL parsing drops tabs and newlines, which could turn "/\t/x" into "//x".
+    /[\u0000-\u001f\u007f]/.test(value)
+  ) {
+    return null;
+  }
+  let url: URL;
+  try {
+    url = new URL(value, base);
+  } catch {
+    return null;
+  }
+  return url.origin === base.origin
+    ? url.pathname + url.search + url.hash
+    : null;
+}
+
+function fallbackTarget(value: string, base: URL): string | null {
+  let url: URL;
+  try {
+    url = new URL(value, base);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  return url.origin === base.origin
+    ? url.pathname + url.search + url.hash
+    : url.href;
+}
+
+/** Leaves the page. The one place the portal elements navigate from. */
+export function navigate(url: string): void {
+  location.assign(url);
+}

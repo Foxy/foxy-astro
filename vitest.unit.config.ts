@@ -1,0 +1,20 @@
+/// <reference types="vitest/config" />
+import { fileURLToPath } from "node:url";
+import { getViteConfig } from "astro/config";
+
+// The "unit" test project (see vitest.config.ts): tests next to the code in src/. They render
+// `.astro` components, so they run through Astro's Vite plugins.
+export default getViteConfig({
+  resolve: {
+    alias: {
+      // `// @vitest-environment happy-dom-ssr` loads this file.
+      "vitest-environment-happy-dom-ssr": fileURLToPath(
+        new URL("./test/happy-dom-ssr.ts", import.meta.url),
+      ),
+    },
+  },
+  test: {
+    name: "unit",
+    include: ["src/**/*.test.ts"],
+  },
+});

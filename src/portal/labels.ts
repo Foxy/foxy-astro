@@ -1,6 +1,52 @@
 /** Every user-visible string the portal components show, by key. */
 export const defaultLabels: Record<string, string> = {
   signOut: "Sign out",
+
+  // Sign-in form: sign-in view
+  signInTitle: "Sign in",
+  email: "Email",
+  password: "Password",
+  signIn: "Sign in",
+  forgotPassword: "Forgot password?",
+  signedIn: "You are signed in.",
+
+  // Sign-in form: forgot-password view
+  forgotTitle: "Reset your password",
+  forgotHint: "Enter your email and we will send you a temporary password.",
+  sendReset: "Send temporary password",
+  forgotSent:
+    "If an account exists for that email, we have sent a temporary password to it.",
+  backToSignIn: "Back to sign in",
+
+  // Sign-in form: set-a-new-password view
+  resetTitle: "Set a new password",
+  resetHint:
+    "You signed in with a temporary password. Choose a new password for your account.",
+  newPassword: "New password",
+  confirmPassword: "Confirm new password",
+  savePassword: "Save password",
+  skipReset: "Skip for now",
+  passwordChanged: "Your password has been changed.",
+  resetRejected:
+    "Your new password could not be saved. Sign in again with the temporary password from your email, then choose a new password.",
+
+  // Field rules
+  emailRequired: "Enter your email address.",
+  emailInvalid: "Enter a valid email address.",
+  passwordRequired: "Enter a password.",
+  passwordTooLong: "Use at most 50 characters.",
+  passwordMismatch: "The passwords do not match.",
+
+  // Errors
+  signInFailed: "The email or password is incorrect.",
+  tooManyAttempts: "Too many attempts. Try again later.",
+  serverError:
+    "Something went wrong. If you have tried several times, wait a while before trying again.",
+  networkError:
+    "Could not reach the store. Check your connection and try again.",
+  cookiesBlocked:
+    "Your browser did not keep the sign-in. Allow cookies for this site and try again.",
+  sessionEnded: "Your session has ended. Sign in again.",
 };
 
 /** The default labels with `overrides` applied. Unknown keys are kept. */

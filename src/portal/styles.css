@@ -3,8 +3,13 @@ foxy-astro-sign-out {
   display: contents;
 }
 
+foxy-astro-sign-in {
+  display: block;
+}
+
 foxy-astro-show[data-foxy-cloak],
-foxy-astro-sign-out[data-foxy-cloak] {
+foxy-astro-sign-out[data-foxy-cloak],
+foxy-astro-sign-in[data-foxy-cloak] {
   visibility: hidden;
 }
 
@@ -13,6 +18,7 @@ foxy-astro-show[hidden] {
   display: none !important;
 }
 
-foxy-astro-sign-out [hidden] {
+foxy-astro-sign-out [hidden],
+foxy-astro-sign-in [hidden] {
   display: none !important;
 }

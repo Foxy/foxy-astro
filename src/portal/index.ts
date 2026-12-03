@@ -1,4 +1,5 @@
 export { default as Show } from "./components/Show.astro";
+export { default as SignInForm } from "./components/SignInForm.astro";
 export { default as SignOutButton } from "./components/SignOutButton.astro";
 export type { PortalErrorCode } from "./client/errors";
 export type { ClientOptions, PortalClient } from "./client/client";
