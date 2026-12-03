@@ -13,6 +13,10 @@ export abstract class FoxyElement extends HTMLElement {
   protected labels: Record<string, string> = mergeLabels();
   /** Aborted when the element is disconnected; a reconnect gets a fresh one. */
   protected signal!: AbortSignal;
+  /** The signal of the connection. */
+  protected get connectionSignal(): AbortSignal {
+    return this.signal;
+  }
 
   #controller: AbortController | null = null;
   /** Number of renders started, to tell the latest one apart. */

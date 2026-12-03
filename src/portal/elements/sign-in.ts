@@ -1,5 +1,6 @@
 import { PortalError } from "../client/errors";
-import { FoxyElement, define } from "./base";
+import { define } from "./base";
+import { FoxyFormElement, passwordRule, type Task } from "./form";
 import { navigate, redirectTarget } from "./redirect";
 
 /**
@@ -7,12 +8,8 @@ import { navigate, redirectTarget } from "./redirect";
  * of the session whose forced password reset is still pending.
  */
 const RESET_FLAG = "foxy.portal.reset";
-const MAX_PASSWORD_LENGTH = 50;
 
 type View = "signin" | "forgot" | "reset";
-/** A validated submit, ready to send. Gets the signal of its connection. */
-type Task = (signal: AbortSignal) => Promise<void>;
-type Rule = [input: HTMLInputElement, labelKey: string | null];
 
 function storedResetKey(): string | null {
   try {
@@ -32,18 +29,13 @@ function storeResetKey(key: string | null): void {
   }
 }
 
-function passwordRule(value: string): string | null {
-  if (!value) return "passwordRequired";
-  if (value.length > MAX_PASSWORD_LENGTH) return "passwordTooLong";
-  return null;
-}
-
 /**
  * Sign-in form with a "forgot password" view and the "set a new password"
  * view that follows a sign-in with a temporary password. The three views are
  * in the page's HTML; this element only switches between them.
  */
-export class FoxySignIn extends FoxyElement {
+export class FoxySignIn extends FoxyFormElement {
+  protected readonly forms = ["signin", "forgot", "reset"] as const;
   /**
    * The password typed at sign-in while a forced reset is pending, sent as
    * `password_old`. Kept in this field only: never stored or rendered.
@@ -54,31 +46,17 @@ export class FoxySignIn extends FoxyElement {
    * the stored flag, so a blocked `sessionStorage` cannot skip the reset.
    */
   #resetKey: string | null = null;
-  /** The submit in progress. Renders wait for it, so they cannot act mid-flow. */
-  #flow: Promise<void> | null = null;
   /** Set once navigation has started; the element then stays as it is. */
   #leaving = false;
 
   constructor() {
     super();
-    this.addEventListener("submit", (event) => {
-      const form =
-        event.target instanceof Element ? event.target.closest("form") : null;
-      const name = form?.getAttribute("data-foxy-form");
-      if (name !== "signin" && name !== "forgot" && name !== "reset") return;
-      // Never let the browser submit the form, which would send the password
-      // to the page's own URL.
-      event.preventDefault();
-      // Write requests are deliberately not aborted on disconnect: aborting a
-      // POST does not undo it. Their results are ignored instead.
-      this.#submit(name);
-    });
     this.addEventListener("click", (event) => {
       const button =
         event.target instanceof Element
           ? event.target.closest("[data-foxy-action]")
           : null;
-      if (!button || this.#flow || !this.isConnected) return;
+      if (!button || this.flow || !this.isConnected) return;
       const action = button.getAttribute("data-foxy-action");
       if (action === "forgot") this.#openForgot();
       else if (action === "back") this.#show("signin");
@@ -94,11 +72,11 @@ export class FoxySignIn extends FoxyElement {
   protected async render(): Promise<void> {
     const signal = this.signal;
     // A submit in progress decides what comes next; look again once it is done.
-    while (this.#flow) await this.#flow;
+    while (this.flow) await this.flow;
     if (signal.aborted || this.#leaving) return;
     const key = await this.client.sessionKey();
     // A submit that started meanwhile decides instead.
-    if (signal.aborted || this.#leaving || this.#flow) return;
+    if (signal.aborted || this.#leaving || this.flow) return;
 
     if (!key) {
       this.#endReset();
@@ -128,28 +106,23 @@ export class FoxySignIn extends FoxyElement {
     return this.hasAttribute("skip-password-reset");
   }
 
-  #submit(name: View): void {
-    if (this.#flow || !this.client || !this.isConnected) return;
-    const task =
-      name === "signin"
-        ? this.#signIn()
-        : name === "forgot"
-          ? this.#forgot()
-          : this.#reset();
-    if (!task) return;
-    this.#setBusy(true);
-    const flow = task(this.signal).finally(() => {
-      this.#flow = null;
-      this.#setBusy(this.#leaving);
-    });
-    this.#flow = flow;
+  protected override taskFor(name: string): Task | null {
+    return name === "signin"
+      ? this.#signIn()
+      : name === "forgot"
+        ? this.#forgot()
+        : this.#reset();
+  }
+
+  protected override keepBusy(): boolean {
+    return this.#leaving;
   }
 
   #signIn(): Task | null {
     const email = this.field<HTMLInputElement>("signin-email");
     const password = this.field<HTMLInputElement>("signin-password");
     if (!email || !password) return null;
-    const valid = this.#check([
+    const valid = this.check([
       [email, email.value.trim() ? null : "emailRequired"],
       [password, passwordRule(password.value)],
     ]);
@@ -182,7 +155,7 @@ export class FoxySignIn extends FoxyElement {
     );
     const email = this.field<HTMLInputElement>("forgot-email");
     if (!form || !email) return null;
-    if (!this.#check([[email, email.value.trim() ? null : "emailRequired"]])) {
+    if (!this.check([[email, email.value.trim() ? null : "emailRequired"]])) {
       return null;
     }
 
@@ -219,7 +192,7 @@ export class FoxySignIn extends FoxyElement {
       confirm.value = "";
     }
     if (
-      !this.#check([
+      !this.check([
         [next, nextRule],
         [confirm, confirmRule],
       ])
@@ -327,7 +300,7 @@ export class FoxySignIn extends FoxyElement {
 
     this.announce("");
     for (const input of this.querySelectorAll<HTMLInputElement>("input")) {
-      this.#fieldError(input, "");
+      this.fieldError(input, "");
     }
     if (view !== "reset") this.#clearPasswords("reset");
     if (view === "forgot") {
@@ -347,66 +320,23 @@ export class FoxySignIn extends FoxyElement {
     }
   }
 
-  /**
-   * Shows each rule's message next to its input. Focuses the first invalid
-   * input and announces its message. Returns whether every rule passed.
-   */
-  #check(rules: Rule[]): boolean {
-    let first: [HTMLInputElement, string] | null = null;
-    for (const [input, key] of rules) {
-      const message = key ? (this.labels[key] ?? key) : "";
-      this.#fieldError(input, message);
-      if (message && !first) first = [input, message];
-    }
-    if (!first) return true;
-    first[0].focus();
-    this.announce(first[1]);
-    return false;
-  }
-
-  #fieldError(input: HTMLInputElement, message: string): void {
-    if (message) input.setAttribute("aria-invalid", "true");
-    else input.removeAttribute("aria-invalid");
-    const name = input.getAttribute("data-foxy");
-    const error = name ? this.field<HTMLElement>(`${name}-error`) : null;
-    if (error) {
-      error.textContent = message;
-      error.hidden = !message;
-    }
-  }
-
-  #setBusy(busy: boolean): void {
-    for (const button of this.querySelectorAll("button")) {
-      button.disabled = busy;
-    }
-  }
-
   #fail(error: unknown, form: View): void {
     this.announce(this.#messageFor(error, form));
   }
 
   #messageFor(error: unknown, form: View): string {
-    const labels = this.labels;
-    if (!(error instanceof PortalError)) {
-      console.error(error);
-      return labels.serverError;
-    }
-    switch (error.code) {
-      case "rate_limited":
-        return labels.tooManyAttempts;
-      case "network":
-        return labels.networkError;
-      case "unauthorized":
-        return form === "signin" ? labels.signInFailed : labels.sessionEnded;
-      case "invalid":
+    if (error instanceof PortalError) {
+      const labels = this.labels;
+      if (error.code === "unauthorized" && form === "signin") {
+        return labels.signInFailed;
+      }
+      if (error.code === "invalid") {
         if (form === "forgot") return labels.emailInvalid;
         // Status 0: the browser would not keep the session.
         return error.status === 0 ? labels.cookiesBlocked : labels.signInFailed;
-      default:
-        // The API also answers a hit rate limit with a plain server error,
-        // which is why this label asks the customer to wait after several tries.
-        return labels.serverError;
+      }
     }
+    return this.messageFor(error);
   }
 }
 
