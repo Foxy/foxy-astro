@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchPath, requestPath, validatePattern } from "./match";
+import { matchPath, pathForms, validatePattern } from "./match";
 
 describe("matchPath", () => {
   it("matches a /* prefix itself and anything below it", () => {
@@ -42,26 +42,42 @@ describe("matchPath", () => {
   });
 });
 
-describe("requestPath", () => {
+describe("pathForms", () => {
   it("returns a plain path unchanged", () => {
-    expect(requestPath("/members/x")).toBe("/members/x");
-    expect(requestPath("/files/a.b..c/.well-known")).toBe(
+    expect(pathForms("/members/x")).toEqual(["/members/x"]);
+    expect(pathForms("/files/a.b..c/.well-known")).toEqual([
       "/files/a.b..c/.well-known",
-    );
+    ]);
   });
 
   it("collapses repeated slashes", () => {
-    expect(requestPath("//members/x")).toBe("/members/x");
-    expect(requestPath("/members//x")).toBe("/members/x");
+    expect(pathForms("//members/x")).toEqual(["/members/x"]);
+    expect(pathForms("/members//x")).toEqual(["/members/x"]);
   });
 
-  it("decodes percent-encoding, including encoded slashes", () => {
-    expect(requestPath("/members%2Fx")).toBe("/members/x");
-    expect(requestPath("/%6Dembers/x")).toBe("/members/x");
+  it("keeps the router form with encoded slashes and adds the decoded form", () => {
+    expect(pathForms("/members%2Fx")).toEqual(["/members%2Fx", "/members/x"]);
+    expect(pathForms("/%6Dembers/x")).toEqual(["/members/x"]);
   });
 
   it("decodes repeatedly until the path stops changing", () => {
-    expect(requestPath("/%256Dembers/x")).toBe("/members/x");
+    expect(pathForms("/%256Dembers/x")).toEqual(["/members/x"]);
+    expect(pathForms("/blog%252Fx")).toEqual(["/blog%2Fx", "/blog/x"]);
+  });
+
+  it("adds the path without .html or /index.html, as Astro serves it", () => {
+    expect(pathForms("/members.html")).toEqual(["/members.html", "/members"]);
+    expect(pathForms("/members/index.html")).toEqual([
+      "/members/index.html",
+      "/members/",
+    ]);
+    expect(pathForms("/index.html")).toEqual(["/index.html", "/"]);
+    expect(pathForms("/members%2Fgold.html")).toEqual([
+      "/members%2Fgold.html",
+      "/members%2Fgold",
+      "/members/gold.html",
+      "/members/gold",
+    ]);
   });
 
   it.each([
@@ -84,27 +100,48 @@ describe("requestPath", () => {
     ["encoded backslash dot-dot", "/members%5C..%5Cx"],
     ["encoded NUL", "/members%00/x"],
     ["double-encoded NUL", "/members%2500/x"],
+    // Decoding stops at "%zz" / "%C0", leaving "%2e%2e" segments behind.
+    ["dot-dot left after a malformed escape", "/members/%25zz/%252e%252e/x"],
+    [
+      "two dot-dots left after a malformed escape",
+      "/courses/%25zz/%252e%252e/%252e%252e/premium/x",
+    ],
+    ["dot-dot left after a bad UTF-8 escape", "/members/%25C0/%252e%252e/x"],
+    ["half-decoded dot-dot", "/members/%2e./x"],
   ])("rejects a path with a %s", (_label, path) => {
-    expect(() => requestPath(path)).toThrow(URIError);
+    expect(() => pathForms(path)).toThrow(URIError);
+    expect(() => pathForms(path, { decoded: true })).toThrow(URIError);
   });
 
-  it("throws when the path cannot be decoded at all", () => {
-    expect(() => requestPath("/%zz")).toThrow(URIError);
-    expect(() => requestPath("/members/%E0%A4%A")).toThrow(URIError);
+  it("throws when a path that was never decoded cannot be decoded", () => {
+    expect(() => pathForms("/%zz")).toThrow(URIError);
+    expect(() => pathForms("/members/%E0%A4%A")).toThrow(URIError);
+    expect(() => pathForms("/sale/100%-off")).toThrow(URIError);
+  });
+
+  it("keeps a malformed escape literally in an already decoded path", () => {
+    // Astro passes "/sale/100%25-off" to middleware as "/sale/100%-off".
+    expect(pathForms("/sale/100%-off", { decoded: true })).toEqual([
+      "/sale/100%-off",
+    ]);
+    expect(pathForms("/a%2Fb/100%-off", { decoded: true })).toEqual([
+      "/a%2Fb/100%-off",
+      "/a/b/100%-off",
+    ]);
   });
 
   it("stops at the last decodable form, as Astro's router does", () => {
     // "%2525zz" decodes to "%25zz", then "%zz", which does not decode.
-    expect(requestPath("/members/%2525zz")).toBe("/members/%zz");
+    expect(pathForms("/members/%2525zz")).toEqual(["/members/%zz"]);
   });
 
   it("throws when the path is still encoded after 10 decodes", () => {
     // "/a" encoded 11 times needs 11 decodes; 10 is the limit.
     let deep = "/%61";
     for (let i = 0; i < 10; i++) deep = deep.replace("%", "%25");
-    expect(() => requestPath(deep)).toThrow(URIError);
+    expect(() => pathForms(deep)).toThrow(URIError);
     // Encoded 10 times still decodes.
-    expect(requestPath(deep.replace("%25", "%"))).toBe("/a");
+    expect(pathForms(deep.replace("%25", "%"))).toEqual(["/a"]);
   });
 });
 

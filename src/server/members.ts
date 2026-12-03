@@ -5,7 +5,7 @@ import {
   fetchAs,
   type CustomerApiOptions,
 } from "./customer-api";
-import { matchPath, requestPath, validatePattern } from "./match";
+import { matchPath, pathForms, validatePattern } from "./match";
 
 /**
  * Who may see the pages under `paths`. A rule with no condition only requires
@@ -42,8 +42,10 @@ export interface MembersOptions {
   deniedUrl?: string;
   /**
    * Checked in order; the first rule with a matching path decides. A request
-   * whose path can be read as more than one path (Astro's normalised path and
-   * the raw request path can differ) must satisfy the deciding rule of each.
+   * whose path can be read as more than one path must satisfy the deciding
+   * rule of each: `/members%2Fx` is checked as `/members%2Fx` and
+   * `/members/x`, and `/members.html` and `/members/index.html` also as
+   * `/members`, because Astro serves them as that page.
    */
   rules: MemberRule[];
   /**
@@ -117,17 +119,17 @@ export function foxyMembers(options: MembersOptions): MiddlewareHandler {
     const locals = emptyLocals();
     setLocals(context, locals);
 
-    // Rules are checked against Astro's normalised path and the raw request
-    // path. They can differ (in Astro 7, `context.url` has dot segments
-    // resolved while the router matched the unresolved path), so each form's
+    // Rules are checked against every form a router may serve: forms of
+    // Astro's decoded `context.url` and of the raw request path, including
+    // the exact path Astro's router matches (see `pathForms`). Each form's
     // deciding rule is enforced. Paths with dot segments, backslashes or NULs
     // are refused outright.
     let paths: string[];
     try {
       paths = [
         ...new Set([
-          requestPath(context.url.pathname),
-          requestPath(new URL(context.request.url).pathname),
+          ...pathForms(context.url.pathname, { decoded: true }),
+          ...pathForms(new URL(context.request.url).pathname),
         ]),
       ];
     } catch {
@@ -338,7 +340,7 @@ function sitePath(target: string, url: URL): string | null {
   try {
     const resolved = new URL(target, url);
     if (resolved.origin !== url.origin) return null;
-    return withoutTrailingSlash(requestPath(resolved.pathname));
+    return withoutTrailingSlash(pathForms(resolved.pathname)[0]);
   } catch {
     return null;
   }
@@ -349,14 +351,17 @@ function sitePath(target: string, url: URL): string | null {
  * matches that form), without duplicates. Empty when no form is protected.
  */
 function findRules(config: Config, paths: string[], url: URL): MemberRule[] {
-  // The sign-in and denied pages are never gated, so a rule cannot loop. A
-  // form that is one of those pages adds no rule; the other forms still do.
+  // The sign-in and denied pages are never gated, so a rule cannot loop. The
+  // request is exempt only if every form is one of those pages; otherwise
+  // every form's rule applies.
   const exempt = [config.signInUrl, config.deniedUrl]
     .map((target) => sitePath(target, url))
     .filter((path) => path !== null);
+  if (paths.every((path) => exempt.includes(withoutTrailingSlash(path)))) {
+    return [];
+  }
   const rules = new Set<MemberRule>();
   for (const path of paths) {
-    if (exempt.includes(withoutTrailingSlash(path))) continue;
     const rule = config.rules.find((candidate) =>
       candidate.paths.some((pattern) => matchPath(pattern, path)),
     );

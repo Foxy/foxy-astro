@@ -71,19 +71,54 @@ interface FakeContext {
   response?: { headers: Headers };
 }
 
-/** Parses cookies the way Astro does: values are decoded with decodeURIComponent. */
+/**
+ * `context.url` as Astro 7 passes it to middleware: the pathname is decoded
+ * with `decodeURI` until it stops changing (stopping where a decode fails),
+ * written back through the URL setter (which resolves dot segments and
+ * re-encodes some characters), then repeated slashes are collapsed. A path
+ * Astro cannot decode is answered with 400 before middleware runs; the raw
+ * URL is kept here so the middleware's own check can be tested.
+ */
+function astroUrl(raw: URL): URL {
+  const url = new URL(raw);
+  let path = url.pathname;
+  try {
+    let decoded = decodeURI(path);
+    for (let i = 0; decoded !== path; i++) {
+      if (i >= 10) throw new URIError("too deep");
+      path = decoded;
+      try {
+        decoded = decodeURI(path);
+      } catch {
+        break;
+      }
+    }
+    url.pathname = decoded;
+    url.pathname = url.pathname.replace(/\/{2,}/g, "/");
+  } catch {
+    return new URL(raw);
+  }
+  return url;
+}
+
+/**
+ * A middleware context like Astro's: `request.url` is the raw URL and
+ * `context.url` the decoded one. Cookies are parsed the way Astro does:
+ * values are decoded with decodeURIComponent.
+ */
 function context(
   path: string,
   cookie?: string,
   extra: Partial<FakeContext> = {},
 ): FakeContext {
   // Concatenated, so "//members" stays a path instead of becoming a host.
-  const url = new URL(
+  const raw = new URL(
     path.startsWith("/") ? "https://site.example" + path : path,
   );
+  const url = astroUrl(raw);
   const headers = new Headers();
   if (cookie !== undefined) headers.set("cookie", cookie);
-  const request = new Request(url, { headers });
+  const request = new Request(raw, { headers });
   const getCookie = vi.fn((name: string) => {
     for (const pair of (request.headers.get("cookie") ?? "").split(";")) {
       const index = pair.indexOf("=");
@@ -629,6 +664,10 @@ describe("foxyMembers", () => {
       "/members%5Cx",
       "/members%255Cx",
       "/about%00",
+      // Decoding stops at the malformed escape, leaving "%2e%2e" segments.
+      "/members/%25zz/%252e%252e/x",
+      "/courses/%25zz/%252e%252e/%252e%252e/premium/x",
+      "/members/%25C0/%252e%252e/x",
     ])(
       "answers 400 for %s, with dot segments, backslashes or NULs once decoded",
       async (path) => {
@@ -705,6 +744,100 @@ describe("foxyMembers", () => {
       const { response, next } = await run(MEMBERS, ctx);
       expect(response.status).toBe(302);
       expect(next).not.toHaveBeenCalled();
+    });
+
+    it("does not exempt the sign-in page with an encoded slash", async () => {
+      // The router matches "/sign-in%2F", which is not the sign-in page.
+      const { response, next } = await run(
+        [{ paths: ["/*"] }],
+        context("/sign-in%2F"),
+      );
+      expect(response.status).toBe(302);
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    describe(".html suffixes, which Astro serves as the page without them", () => {
+      it.each(["/members.html", "/members/index.html"])(
+        "protects %s",
+        async (path) => {
+          const { response, next } = await run(
+            [{ paths: ["/members"] }],
+            context(path),
+          );
+          expect(response.status).toBe(302);
+          expect(response.headers.get("Location")).toMatch(
+            /^\/sign-in\?redirect=/,
+          );
+          expect(next).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each(["/members/gold.html", "/members/gold/index.html"])(
+        "applies the gold rule to %s, not only the broader rule",
+        async (path) => {
+          const rules: MemberRule[] = [
+            { paths: ["/members/gold"], activeSubscription: true },
+            { paths: ["/members/*"] },
+          ];
+          const { response, next } = await run(rules, context(path, signedIn));
+          expect(response.headers.get("Location")).toBe("/upgrade");
+          expect(next).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    describe("a literal percent sign", () => {
+      // "/sale/100%25-off" reaches middleware as context.url "/sale/100%-off".
+      it("lets an unprotected path through", async () => {
+        const ctx = context("/sale/100%25-off");
+        expect(ctx.url.pathname).toBe("/sale/100%-off");
+        const { next, response } = await run(MEMBERS, ctx);
+        expect(response.status).toBe(200);
+        expect(next).toHaveBeenCalledTimes(1);
+      });
+
+      it("enforces the rule of a protected path", async () => {
+        const rules: MemberRule[] = [
+          { paths: ["/sale/*"], activeSubscription: true },
+        ];
+        const signedOut = await run(rules, context("/sale/100%25-off"));
+        expect(signedOut.response.headers.get("Location")).toBe(
+          "/sign-in?redirect=%2Fsale%2F100%25-off",
+        );
+        const member = await run(rules, context("/sale/100%25-off", signedIn));
+        expect(member.response.headers.get("Location")).toBe("/upgrade");
+        routes[SUBSCRIPTIONS_PATH] = () => subscriptions(subscription([]));
+        clearCacheForTests();
+        const subscriber = await run(
+          rules,
+          context("/sale/100%25-off", signedIn),
+        );
+        expect(subscriber.next).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe("an encoded slash, which the router keeps as one segment", () => {
+      const rules: MemberRule[] = [
+        { paths: ["/blog/*"] },
+        { paths: ["/*"], activeSubscription: true },
+      ];
+
+      it("enforces the rule of the path the router serves", async () => {
+        // The router matches "/blog%2Fx" (the "/*" rule); decoded it is
+        // "/blog/x" (the "/blog/*" rule). Both apply.
+        const { response, next } = await run(
+          rules,
+          context("/blog%2Fx", signedIn),
+        );
+        expect(response.headers.get("Location")).toBe("/upgrade");
+        expect(next).not.toHaveBeenCalled();
+      });
+
+      it("allows when both rules pass", async () => {
+        routes[SUBSCRIPTIONS_PATH] = () => subscriptions(subscription([]));
+        const { next } = await run(rules, context("/blog%2Fx", signedIn));
+        expect(next).toHaveBeenCalledTimes(1);
+      });
     });
   });
 
