@@ -10,9 +10,18 @@ interface Props {
   storage?: "cookie" | "local";
   labels?: Record<string, string>;
   class?: string;
+  /** Leaves out the default styles, so the site styles the elements itself. */
+  unstyled?: boolean;
 }
 
-const { redirect, store, storage, labels, class: className } = Astro.props;
+const {
+  redirect,
+  store,
+  storage,
+  labels,
+  unstyled,
+  class: className,
+} = Astro.props;
 
 const domain = store ?? import.meta.env.PUBLIC_FOXY_STORE_DOMAIN;
 if (!domain) {
@@ -23,14 +32,15 @@ if (!domain) {
 ---
 
 <foxy-astro-sign-out
-  class:list={["foxy-sign-out", className]}
+  class:list={["foxy-portal", "foxy-sign-out", className]}
   base={baseFor(domain)}
   storage={storage}
   labels={labels ? JSON.stringify(labels) : undefined}
   redirect={redirect}
   data-foxy-cloak
+  data-foxy-unstyled={unstyled ? "" : undefined}
 >
-  <button type="button" class="foxy-button">
+  <button type="button" class="foxy-button foxy-button--secondary">
     <slot>{mergeLabels(labels).signOut}</slot>
   </button>
 </foxy-astro-sign-out>

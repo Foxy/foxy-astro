@@ -8,9 +8,11 @@ interface Props {
   storage?: "cookie" | "local";
   labels?: Record<string, string>;
   class?: string;
+  /** Leaves out the default styles, so the site styles the elements itself. */
+  unstyled?: boolean;
 }
 
-const { store, storage, labels, class: className } = Astro.props;
+const { store, storage, labels, unstyled, class: className } = Astro.props;
 
 const domain = store ?? import.meta.env.PUBLIC_FOXY_STORE_DOMAIN;
 if (!domain) {
@@ -25,18 +27,19 @@ const id = `foxy-profile-${crypto.randomUUID().slice(0, 8)}`;
 ---
 
 <foxy-astro-profile
-  class:list={["foxy-profile", className]}
+  class:list={["foxy-portal", "foxy-profile", className]}
   base={baseFor(domain)}
   storage={storage}
   labels={labels ? JSON.stringify(labels) : undefined}
   data-foxy-cloak
+  data-foxy-unstyled={unstyled ? "" : undefined}
   hidden
 >
   <p class="foxy-message" data-foxy-live role="status" aria-live="polite"></p>
 
   <div data-foxy="content">
     <section class="foxy-view" aria-labelledby={`${id}-profile-title`}>
-      <h2 class="foxy-title" id={`${id}-profile-title`}>
+      <h2 class="foxy-title foxy-heading" id={`${id}-profile-title`}>
         {l.profileTitle}
       </h2>
       <p class="foxy-summary">
@@ -59,7 +62,7 @@ const id = `foxy-profile-${crypto.randomUUID().slice(0, 8)}`;
             aria-describedby={`${id}-first-name-error`}
           />
           <p
-            class="foxy-field-error"
+            class="foxy-field-error foxy-error"
             id={`${id}-first-name-error`}
             data-foxy="first-name-error"
             hidden
@@ -80,7 +83,7 @@ const id = `foxy-profile-${crypto.randomUUID().slice(0, 8)}`;
             aria-describedby={`${id}-last-name-error`}
           />
           <p
-            class="foxy-field-error"
+            class="foxy-field-error foxy-error"
             id={`${id}-last-name-error`}
             data-foxy="last-name-error"
             hidden
@@ -102,7 +105,7 @@ const id = `foxy-profile-${crypto.randomUUID().slice(0, 8)}`;
             aria-describedby={`${id}-email-error`}
           />
           <p
-            class="foxy-field-error"
+            class="foxy-field-error foxy-error"
             id={`${id}-email-error`}
             data-foxy="email-error"
             hidden
@@ -124,20 +127,20 @@ const id = `foxy-profile-${crypto.randomUUID().slice(0, 8)}`;
             aria-describedby={`${id}-profile-password-error`}
           />
           <p
-            class="foxy-field-error"
+            class="foxy-field-error foxy-error"
             id={`${id}-profile-password-error`}
             data-foxy="profile-password-error"
             hidden
           ></p>
         </div>
-        <button type="submit" class="foxy-button foxy-button-primary">
+        <button type="submit" class="foxy-button">
           {l.saveProfile}
         </button>
       </form>
     </section>
 
     <section class="foxy-view" aria-labelledby={`${id}-password-title`}>
-      <h2 class="foxy-title" id={`${id}-password-title`}>
+      <h2 class="foxy-title foxy-heading" id={`${id}-password-title`}>
         {l.changePasswordTitle}
       </h2>
       <form
@@ -162,7 +165,7 @@ const id = `foxy-profile-${crypto.randomUUID().slice(0, 8)}`;
             aria-describedby={`${id}-current-password-error`}
           />
           <p
-            class="foxy-field-error"
+            class="foxy-field-error foxy-error"
             id={`${id}-current-password-error`}
             data-foxy="current-password-error"
             hidden
@@ -184,7 +187,7 @@ const id = `foxy-profile-${crypto.randomUUID().slice(0, 8)}`;
             aria-describedby={`${id}-new-password-error`}
           />
           <p
-            class="foxy-field-error"
+            class="foxy-field-error foxy-error"
             id={`${id}-new-password-error`}
             data-foxy="new-password-error"
             hidden
@@ -206,13 +209,13 @@ const id = `foxy-profile-${crypto.randomUUID().slice(0, 8)}`;
             aria-describedby={`${id}-confirm-password-error`}
           />
           <p
-            class="foxy-field-error"
+            class="foxy-field-error foxy-error"
             id={`${id}-confirm-password-error`}
             data-foxy="confirm-password-error"
             hidden
           ></p>
         </div>
-        <button type="submit" class="foxy-button foxy-button-primary">
+        <button type="submit" class="foxy-button">
           {l.changePassword}
         </button>
       </form>

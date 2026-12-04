@@ -73,7 +73,7 @@ describe("foxy-astro-sign-out", () => {
   it("renders a foxy-button with the default label", () => {
     const element = mount();
     const button = element.querySelector("button")!;
-    expect(button.className).toBe("foxy-button");
+    expect(button.className).toBe("foxy-button foxy-button--secondary");
     expect(button.type).toBe("button");
     expect(button.textContent).toBe("Sign out");
   });

@@ -1,50 +1,291 @@
-foxy-astro-show,
-foxy-astro-sign-out {
+/*
+ * Default look for the customer portal components.
+ *
+ * Every selector is wrapped in :where(), so none adds specificity and a
+ * site's own CSS wins without !important. A component with the `unstyled`
+ * prop carries data-foxy-unstyled and gets none of the look below; only the
+ * rules that keep it working (hidden content, the cloak) still apply.
+ *
+ * Tokens are registered custom properties. A value set anywhere in the
+ * cascade (for example on :root, or on a wrapper) overrides the default. The
+ * defaults are absolute values (hex colours, px lengths) on purpose: the card
+ * form reads the colour, radius and space tokens from the page and passes them
+ * on, so they must not be rem, currentColor or calc().
+ */
+
+@property --foxy-color-primary {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #1d4ed8;
+}
+
+@property --foxy-color-primary-contrast {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ffffff;
+}
+
+@property --foxy-color-text {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #1f2937;
+}
+
+@property --foxy-color-muted {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #4b5563;
+}
+
+@property --foxy-color-surface {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ffffff;
+}
+
+@property --foxy-color-border {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #6b7280;
+}
+
+@property --foxy-color-danger {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #b91c1c;
+}
+
+@property --foxy-radius {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 6px;
+}
+
+@property --foxy-space {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 16px;
+}
+
+@property --foxy-font {
+  syntax: "*";
+  inherits: true;
+  initial-value: system-ui, sans-serif;
+}
+
+/* Layout of the components' own elements. */
+:where(
+  foxy-astro-show:not([data-foxy-unstyled]),
+  foxy-astro-sign-out:not([data-foxy-unstyled])
+) {
   display: contents;
 }
 
-foxy-astro-sign-in,
-foxy-astro-sign-up,
-foxy-astro-profile,
-foxy-astro-orders,
-foxy-astro-subscriptions,
-foxy-astro-payment-method {
+:where(
+  foxy-astro-sign-in:not([data-foxy-unstyled]),
+  foxy-astro-sign-up:not([data-foxy-unstyled]),
+  foxy-astro-profile:not([data-foxy-unstyled]),
+  foxy-astro-orders:not([data-foxy-unstyled]),
+  foxy-astro-subscriptions:not([data-foxy-unstyled]),
+  foxy-astro-payment-method:not([data-foxy-unstyled])
+) {
   display: block;
+  color: var(--foxy-color-text);
+  font-family: var(--foxy-font);
 }
 
-foxy-astro-show[data-foxy-cloak],
-foxy-astro-sign-out[data-foxy-cloak],
-foxy-astro-sign-in[data-foxy-cloak],
-foxy-astro-sign-up[data-foxy-cloak],
-foxy-astro-profile[data-foxy-cloak],
-foxy-astro-orders[data-foxy-cloak],
-foxy-astro-subscriptions[data-foxy-cloak],
-foxy-astro-payment-method[data-foxy-cloak] {
-  visibility: hidden;
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-form) {
+  display: grid;
+  gap: var(--foxy-space);
+  margin-block: var(--foxy-space);
 }
 
-/* `display: contents` above overrides the browser's default `[hidden]` rule. */
-foxy-astro-show[hidden],
-foxy-astro-sign-up[hidden],
-foxy-astro-profile[hidden],
-foxy-astro-orders[hidden],
-foxy-astro-subscriptions[hidden],
-foxy-astro-payment-method[hidden] {
-  display: none !important;
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-field) {
+  display: grid;
+  gap: calc(var(--foxy-space) / 4);
 }
 
-foxy-astro-sign-out [hidden],
-foxy-astro-sign-in [hidden],
-foxy-astro-sign-up [hidden],
-foxy-astro-profile [hidden],
-foxy-astro-orders [hidden],
-foxy-astro-subscriptions [hidden],
-foxy-astro-payment-method [hidden] {
-  display: none !important;
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-label) {
+  font-weight: 600;
 }
 
-.foxy-card-frame {
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-checkbox) {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--foxy-space) / 2);
+  font-weight: normal;
+}
+
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-input) {
+  box-sizing: border-box;
+  width: 100%;
+  padding: calc(var(--foxy-space) / 2) calc(var(--foxy-space) * 0.75);
+  border: 1px solid var(--foxy-color-border);
+  border-radius: var(--foxy-radius);
+  background: var(--foxy-color-surface);
+  color: var(--foxy-color-text);
+  font: inherit;
+}
+
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-checkbox .foxy-input) {
+  width: auto;
+}
+
+/* The thicker border marks an invalid field without relying on colour. */
+:where(
+  .foxy-portal:not([data-foxy-unstyled]) .foxy-input[aria-invalid="true"]
+) {
+  border-width: 2px;
+  border-color: var(--foxy-color-danger);
+}
+
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-button) {
+  box-sizing: border-box;
+  padding: calc(var(--foxy-space) / 2) var(--foxy-space);
+  border: 1px solid var(--foxy-color-primary);
+  border-radius: var(--foxy-radius);
+  background: var(--foxy-color-primary);
+  color: var(--foxy-color-primary-contrast);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-button--secondary) {
+  border-color: var(--foxy-color-border);
+  background: var(--foxy-color-surface);
+  color: var(--foxy-color-text);
+}
+
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-button:disabled) {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-button-link) {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--foxy-color-primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-link) {
+  color: var(--foxy-color-primary);
+}
+
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-heading) {
+  margin-block: 0 var(--foxy-space);
+  color: var(--foxy-color-text);
+  font-size: 1.25em;
+}
+
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-hint),
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-summary),
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-empty) {
+  margin: 0;
+  color: var(--foxy-color-muted);
+}
+
+/*
+ * Error text has a left bar and a warning sign as well as its colour, so it
+ * does not rely on colour alone.
+ */
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-error) {
+  margin: 0;
+  padding-inline-start: calc(var(--foxy-space) / 2);
+  border-inline-start: 3px solid var(--foxy-color-danger);
+  color: var(--foxy-color-danger);
+  font-weight: 600;
+}
+
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-error)::before {
+  content: "\26A0\FE0E\00A0";
+}
+
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-list) {
+  display: grid;
+  gap: var(--foxy-space);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-list-item) {
+  display: grid;
+  gap: calc(var(--foxy-space) / 2);
+  padding: var(--foxy-space);
+  border: 1px solid var(--foxy-color-border);
+  border-radius: var(--foxy-radius);
+  background: var(--foxy-color-surface);
+}
+
+:where(.foxy-portal:not([data-foxy-unstyled]) .foxy-card-frame) {
   display: block;
   width: 100%;
   border: 0;
+}
+
+/* Keyboard focus is always visible. */
+:where(
+  .foxy-portal:not([data-foxy-unstyled]) .foxy-input:focus-visible,
+  .foxy-portal:not([data-foxy-unstyled]) .foxy-button:focus-visible,
+  .foxy-portal:not([data-foxy-unstyled]) .foxy-button-link:focus-visible,
+  .foxy-portal:not([data-foxy-unstyled]) .foxy-link:focus-visible
+) {
+  outline: 2px solid var(--foxy-color-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(.foxy-portal:not([data-foxy-unstyled]) .foxy-button) {
+    transition: none;
+  }
+}
+
+/*
+ * What keeps the elements working applies whether or not a component is
+ * unstyled. Keep these last: they have the same (zero) specificity as the
+ * rules above, so they win by coming later. An element that sets `hidden`
+ * stays hidden despite the `display` rules above.
+ */
+:where(
+  foxy-astro-show[data-foxy-cloak],
+  foxy-astro-sign-out[data-foxy-cloak],
+  foxy-astro-sign-in[data-foxy-cloak],
+  foxy-astro-sign-up[data-foxy-cloak],
+  foxy-astro-profile[data-foxy-cloak],
+  foxy-astro-orders[data-foxy-cloak],
+  foxy-astro-subscriptions[data-foxy-cloak],
+  foxy-astro-payment-method[data-foxy-cloak]
+) {
+  visibility: hidden;
+}
+
+:where(
+  foxy-astro-show[hidden],
+  foxy-astro-sign-up[hidden],
+  foxy-astro-profile[hidden],
+  foxy-astro-orders[hidden],
+  foxy-astro-subscriptions[hidden],
+  foxy-astro-payment-method[hidden]
+) {
+  display: none;
+}
+
+:where(
+  foxy-astro-sign-out [hidden],
+  foxy-astro-sign-in [hidden],
+  foxy-astro-sign-up [hidden],
+  foxy-astro-profile [hidden],
+  foxy-astro-orders [hidden],
+  foxy-astro-subscriptions [hidden],
+  foxy-astro-payment-method [hidden]
+) {
+  display: none;
 }

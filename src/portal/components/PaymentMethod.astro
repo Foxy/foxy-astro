@@ -20,6 +20,8 @@ interface Props {
   storage?: "cookie" | "local";
   labels?: Record<string, string>;
   class?: string;
+  /** Leaves out the default styles, so the site styles the elements itself. */
+  unstyled?: boolean;
 }
 
 const {
@@ -28,6 +30,7 @@ const {
   store,
   storage,
   labels,
+  unstyled,
   class: className,
 } = Astro.props;
 
@@ -42,7 +45,7 @@ const l = mergeLabels(labels);
 ---
 
 <foxy-astro-payment-method
-  class:list={["foxy-payment-method", className]}
+  class:list={["foxy-portal", "foxy-payment-method", className]}
   base={baseFor(domain)}
   storage={storage}
   labels={labels ? JSON.stringify(labels) : undefined}
@@ -51,9 +54,10 @@ const l = mergeLabels(labels);
   }
   embed-url={embedUrl}
   data-foxy-cloak
+  data-foxy-unstyled={unstyled ? "" : undefined}
   hidden
 >
-  <h2 class="foxy-title">{l.paymentMethodTitle}</h2>
+  <h2 class="foxy-title foxy-heading">{l.paymentMethodTitle}</h2>
   <p class="foxy-message" data-foxy-live role="status" aria-live="polite"></p>
   <p class="foxy-card" data-foxy="card" hidden></p>
   <p class="foxy-empty" data-foxy="empty" hidden>
@@ -63,7 +67,7 @@ const l = mergeLabels(labels);
   <p class="foxy-actions">
     <button
       type="button"
-      class="foxy-button"
+      class="foxy-button foxy-button--secondary"
       data-foxy="update"
       aria-expanded="false"
       hidden
@@ -75,14 +79,14 @@ const l = mergeLabels(labels);
   {/* The hosted card form is placed in the container. Card details are typed into it, never into the page. */}
   <form class="foxy-form" data-foxy-form="card" method="post" novalidate hidden>
     <div class="foxy-card-embed" data-foxy="embed"></div>
-    <button
-      type="submit"
-      class="foxy-button foxy-button-primary"
-      data-foxy="save"
-    >
+    <button type="submit" class="foxy-button" data-foxy="save">
       {l.saveCard}
     </button>
-    <button type="button" class="foxy-button" data-foxy="cancel">
+    <button
+      type="button"
+      class="foxy-button foxy-button--secondary"
+      data-foxy="cancel"
+    >
       {l.cancelCard}
     </button>
   </form>
@@ -94,19 +98,23 @@ const l = mergeLabels(labels);
     novalidate
     hidden
   >
-    <button type="button" class="foxy-button" data-foxy="remove">
+    <button
+      type="button"
+      class="foxy-button foxy-button--secondary"
+      data-foxy="remove"
+    >
       {l.removeCard}
     </button>
     <div class="foxy-confirm" data-foxy="remove-confirm" role="group" hidden>
       <p data-foxy="remove-confirm-text">{l.removeConfirm}</p>
-      <button
-        type="submit"
-        class="foxy-button foxy-button-primary"
-        data-foxy="remove-yes"
-      >
+      <button type="submit" class="foxy-button" data-foxy="remove-yes">
         {l.removeConfirmYes}
       </button>
-      <button type="button" class="foxy-button" data-foxy="remove-no">
+      <button
+        type="button"
+        class="foxy-button foxy-button--secondary"
+        data-foxy="remove-no"
+      >
         {l.removeConfirmNo}
       </button>
     </div>

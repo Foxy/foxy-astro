@@ -10,9 +10,18 @@ interface Props {
   storage?: "cookie" | "local";
   labels?: Record<string, string>;
   class?: string;
+  /** Leaves out the default styles, so the site styles the elements itself. */
+  unstyled?: boolean;
 }
 
-const { pageSize = 10, store, storage, labels, class: className } = Astro.props;
+const {
+  pageSize = 10,
+  store,
+  storage,
+  labels,
+  unstyled,
+  class: className,
+} = Astro.props;
 
 const domain = store ?? import.meta.env.PUBLIC_FOXY_STORE_DOMAIN;
 if (!domain) {
@@ -25,21 +34,27 @@ const l = mergeLabels(labels);
 ---
 
 <foxy-astro-orders
-  class:list={["foxy-orders", className]}
+  class:list={["foxy-portal", "foxy-orders", className]}
   base={baseFor(domain)}
   storage={storage}
   labels={labels ? JSON.stringify(labels) : undefined}
   page-size={String(pageSize)}
   data-foxy-cloak
+  data-foxy-unstyled={unstyled ? "" : undefined}
   hidden
 >
-  <h2 class="foxy-title">{l.ordersTitle}</h2>
+  <h2 class="foxy-title foxy-heading">{l.ordersTitle}</h2>
   <p class="foxy-message" data-foxy-live role="status" aria-live="polite"></p>
   <p class="foxy-empty" data-foxy="empty" hidden>
     {l.noOrders}
   </p>
-  <ul class="foxy-orders-list" data-foxy="rows"></ul>
-  <button type="button" class="foxy-button" data-foxy="more" hidden>
+  <ul class="foxy-orders-list foxy-list" data-foxy="rows"></ul>
+  <button
+    type="button"
+    class="foxy-button foxy-button--secondary"
+    data-foxy="more"
+    hidden
+  >
     {l.loadMore}
   </button>
 
@@ -48,7 +63,7 @@ const l = mergeLabels(labels);
     <slot name="row" />
   </div>
   <template data-foxy="row">
-    <li class="foxy-order">
+    <li class="foxy-order foxy-list-item">
       <span class="foxy-order-id" data-foxy-field="id"></span>
       <time class="foxy-order-date" data-foxy-field="date"></time>
       <span class="foxy-order-total" data-foxy-field="total"></span>

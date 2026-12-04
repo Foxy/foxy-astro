@@ -8,9 +8,11 @@ interface Props {
   storage?: "cookie" | "local";
   labels?: Record<string, string>;
   class?: string;
+  /** Leaves out the default styles, so the site styles the elements itself. */
+  unstyled?: boolean;
 }
 
-const { store, storage, labels, class: className } = Astro.props;
+const { store, storage, labels, unstyled, class: className } = Astro.props;
 
 const domain = store ?? import.meta.env.PUBLIC_FOXY_STORE_DOMAIN;
 if (!domain) {
@@ -23,27 +25,31 @@ const l = mergeLabels(labels);
 ---
 
 <foxy-astro-subscriptions
-  class:list={["foxy-subscriptions", className]}
+  class:list={["foxy-portal", "foxy-subscriptions", className]}
   base={baseFor(domain)}
   storage={storage}
   labels={labels ? JSON.stringify(labels) : undefined}
   data-foxy-cloak
+  data-foxy-unstyled={unstyled ? "" : undefined}
   hidden
 >
-  <h2 class="foxy-title">{l.subscriptionsTitle}</h2>
+  <h2 class="foxy-title foxy-heading">{l.subscriptionsTitle}</h2>
   <p class="foxy-message" data-foxy-live role="status" aria-live="polite"></p>
   <p class="foxy-empty" data-foxy="empty" hidden>
     {l.noSubscriptions}
   </p>
-  <ul class="foxy-subscriptions-list" data-foxy="rows"></ul>
+  <ul class="foxy-subscriptions-list foxy-list" data-foxy="rows"></ul>
 
   {/* A template passed in the "row" slot comes first, so it wins. Its row must be an <li>, because the rows container is a <ul>. It needs an element with data-foxy-field="edit" to offer editing, and one with data-foxy-field="edit-form" to place the form. */}
   <div data-foxy="custom-row" hidden>
     <slot name="row" />
   </div>
   <template data-foxy="row">
-    <li class="foxy-subscription">
-      <ul class="foxy-subscription-items" data-foxy-field="items"></ul>
+    <li class="foxy-subscription foxy-list-item">
+      <ul
+        class="foxy-subscription-items foxy-list"
+        data-foxy-field="items"
+      ></ul>
       <p class="foxy-subscription-status" data-foxy-field="status"></p>
       <p class="foxy-subscription-frequency">
         <span class="foxy-subscription-term">{l.frequency}</span>
@@ -67,7 +73,11 @@ const l = mergeLabels(labels);
         <a class="foxy-link" data-foxy-field="modify">
           {l.changeItems}
         </a>
-        <button type="button" class="foxy-button" data-foxy-field="edit">
+        <button
+          type="button"
+          class="foxy-button foxy-button--secondary"
+          data-foxy-field="edit"
+        >
           {l.editSubscription}
         </button>
       </p>
@@ -94,7 +104,7 @@ const l = mergeLabels(labels);
           aria-describedby="foxy-subscription-frequency-error"
         ></select>
         <p
-          class="foxy-field-error"
+          class="foxy-field-error foxy-error"
           id="foxy-subscription-frequency-error"
           data-foxy="frequency-error"
           hidden
@@ -112,16 +122,20 @@ const l = mergeLabels(labels);
           aria-describedby="foxy-subscription-next-date-error"
         />
         <p
-          class="foxy-field-error"
+          class="foxy-field-error foxy-error"
           id="foxy-subscription-next-date-error"
           data-foxy="next-date-error"
           hidden
         ></p>
       </div>
-      <button type="submit" class="foxy-button foxy-button-primary">
+      <button type="submit" class="foxy-button">
         {l.saveSubscription}
       </button>
-      <button type="button" class="foxy-button" data-foxy="edit-close">
+      <button
+        type="button"
+        class="foxy-button foxy-button--secondary"
+        data-foxy="edit-close"
+      >
         {l.closeEdit}
       </button>
     </form>

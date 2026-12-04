@@ -1,6 +1,6 @@
 # @foxy.io/astro
 
-Astro components for selling through a [Foxy](https://www.foxy.io) store's hosted cart.
+Astro components for selling through a [Foxy](https://www.foxy.io) store's hosted cart, plus customer portal components and a members middleware built on the store's Customer API.
 
 ## Installation
 
@@ -140,6 +140,366 @@ Foxy's [non-product cart parameters](https://www.foxy.io/help/articles/cart-para
 `cart` only takes values that add the product: `"add"`, `"checkout"` or `"checkout_paypal_express"`. `coupon` takes one code or an array of codes.
 
 `utm` takes UTM tags by their full names: `utm={{ utm_source: "newsletter", utm_medium: "email" }}` sends `utm_source` and `utm_medium`.
+
+## Customer portal
+
+The portal components let a visitor sign in, sign up, manage their profile, see orders and subscriptions, and update a saved card, on pages of your own Astro site.
+
+### Install and set up
+
+```sh
+npm install @foxy.io/astro
+```
+
+Astro 7 is a peer dependency. The portal needs no change in `astro.config.mjs`.
+
+Set the store domain once, in `.env`:
+
+```sh
+PUBLIC_FOXY_STORE_DOMAIN=shop.example.com
+```
+
+Or pass `store="shop.example.com"` to each component. A component with neither throws at build time.
+
+Import the stylesheet once, for example in your layout:
+
+```astro
+---
+import "@foxy.io/astro/portal/styles.css";
+---
+```
+
+The stylesheet also hides components until they are ready (see [Show](#show)), so import it even if you restyle everything.
+
+Store requirements:
+
+- The customer portal is enabled for the store.
+- Your site's origin is in the store's allowed origins for the portal.
+- Your site is served over HTTPS. The session cookies are set with `Secure`.
+
+### Entry points
+
+| Import                             | What it gives you                                                                     |
+| ---------------------------------- | ------------------------------------------------------------------------------------- |
+| `@foxy.io/astro/portal`            | The components and their types.                                                       |
+| `@foxy.io/astro/portal/client`     | The browser client: `getClient`, `baseFor`, `PortalClient`, `PortalError`.            |
+| `@foxy.io/astro/portal/styles.css` | The default styles and design tokens.                                                 |
+| `@foxy.io/astro/server`            | The members middleware: `foxyMembers`, `getCustomer`, `requireCustomer`, `matchPath`. |
+
+### How the components work
+
+- They render in the light DOM. Class names start with `foxy-` and tokens start with `--foxy-`, so your CSS can reach every element.
+- Every string can be replaced with the `labels` prop. The keys are in `src/portal/labels.ts`.
+- Every component takes `store`, `storage` (`"cookie"` by default, or `"local"`), `labels`, `class` and `unstyled`.
+- The session cookies are readable by JavaScript. This is by design, as in Foxy's own portal. A cross-site scripting hole on your site would expose the session, so set a Content Security Policy.
+
+### Components
+
+#### SignInForm
+
+```astro
+---
+import { SignInForm } from "@foxy.io/astro/portal";
+---
+
+<SignInForm redirect="/account" />
+```
+
+- Props: `redirect`, `skipPasswordReset`.
+- Wrap it in `<Show when="signed-out">`, or pass `redirect`, so a signed-in visitor does not see a form.
+- After sign-in the visitor goes to the `?redirect=` URL parameter when it is a path on your site. Any other value of that parameter is ignored. If there is no valid parameter, the `redirect` prop is used when it is an http(s) address or a path.
+- "Forgot password?" emails a temporary password. Signing in with it asks for a new password. `skipPasswordReset` turns that step off.
+- Rate limits can come back as a generic server error. The default labels tell the visitor to wait.
+
+#### SignUpForm
+
+```astro
+---
+import { SignUpForm } from "@foxy.io/astro/portal";
+---
+
+<SignUpForm redirect="/account" />
+```
+
+- Props: `redirect`.
+- The form is hidden unless the store's settings turn sign-up on. If the settings cannot be loaded, the component shows an error message instead of the form.
+- The form needs the store's security check to be hCaptcha. The hCaptcha script loads from `https://js.hcaptcha.com/`, and only when the form is offered. Your CSP must allow hCaptcha in `script-src`, `frame-src` and `connect-src`.
+- The terms checkbox is checked in the browser only. Nothing is recorded on the server. A `required` terms setting is not enforced when the store hides the terms.
+- If the account is created but the automatic sign-in fails, the form shows "account created, sign in". `foxy:signup` has already fired.
+
+#### SignOutButton
+
+```astro
+---
+import { SignOutButton } from "@foxy.io/astro/portal";
+---
+
+<SignOutButton redirect="/">Log out</SignOutButton>
+```
+
+- Props: `redirect`. The slot replaces the button text.
+- `redirect` must be an http(s) address or a path.
+
+#### Show
+
+```astro
+---
+import { Show } from "@foxy.io/astro/portal";
+---
+
+<Show when="signed-in">Welcome back.</Show>
+<Show when="subscribed" code="gold">
+  Gold content.
+</Show>
+<Show when="attribute" name="plan" value="pro">
+  Pro content.
+</Show>
+```
+
+- Props: `when` (`"signed-in"`, `"signed-out"`, `"subscribed"` or `"attribute"`), `code`, `name`, `value`.
+- `when="subscribed"` without `code` means any active subscription.
+- `<Show>` is cosmetic. The content is in the page's HTML and is hidden with CSS and JavaScript. It is not access control. Put private content behind the [members middleware](#members-middleware).
+- Without JavaScript, the content stays hidden, as long as the stylesheet is loaded.
+- If the check fails, the content stays hidden.
+
+#### CustomerProfile
+
+```astro
+---
+import { CustomerProfile } from "@foxy.io/astro/portal";
+---
+
+<CustomerProfile />
+```
+
+- Edits the name and email, and changes the password. Changing the email needs the current password.
+- A save that has started is not cancelled when the element is removed from the page.
+
+#### OrderHistory
+
+```astro
+---
+import { OrderHistory } from "@foxy.io/astro/portal";
+---
+
+<OrderHistory pageSize={10}>
+  <li slot="row" class="my-order">
+    <span data-foxy-field="id"></span>
+    <span data-foxy-field="total"></span>
+  </li>
+</OrderHistory>
+```
+
+- Props: `pageSize` (default 10, kept between 1 and 300).
+- A custom row in the `row` slot must be an `<li>`.
+
+#### SubscriptionList
+
+```astro
+---
+import { SubscriptionList } from "@foxy.io/astro/portal";
+---
+
+<SubscriptionList />
+```
+
+- Lists up to 300 subscriptions and says so when it cuts the list.
+- Edit (frequency and next payment date) is offered for active subscriptions only, within the store's rules. The server checks them again.
+- Near midnight, the browser's limits on the next date can be up to one day stricter than the server's.
+- In allowed-days rules, Sunday is 0 or 7. A server may still refuse 7. Its message is shown.
+- Dates are shown as the store's calendar dates.
+- A custom `row` slot must be an `<li>`.
+
+#### PaymentMethod
+
+```astro
+---
+import { PaymentMethod } from "@foxy.io/astro/portal";
+---
+
+<PaymentMethod templateSetId="1" />
+```
+
+- Props: `templateSetId` or `embedUrl`. "Update card" is offered only when one of them is set.
+- Card details are typed into Foxy's hosted form in an iframe on `https://embed.foxy.io`. The page only receives a token. `embedUrl` must be on that origin; any other address is refused. Use a constant, not a value from the URL or user input.
+- The site font is not passed to the card form: the hosted form may load a named font from a third-party service.
+- The colour, radius and space tokens are passed on. Give them absolute values (hex or `rgb()` colours, `px` lengths). `rem`, `currentColor` and `calc()` are not forwarded reliably.
+- "Remove card" asks for confirmation. Removing a card can stop subscription renewals.
+- Hardening for pages with the card form: send `Cross-Origin-Opener-Policy: same-origin`, and a CSP with `frame-ancestors 'self'` and `frame-src https://embed.foxy.io`.
+
+### Styling
+
+Import `@foxy.io/astro/portal/styles.css` for the default look. Every selector in it is inside `:where()`, so it adds no specificity. Your own CSS wins without `!important`.
+
+Set a token anywhere that reaches the components, such as `:root`:
+
+```css
+:root {
+  --foxy-color-primary: #7c3aed;
+  --foxy-radius: 2px;
+}
+```
+
+| Token                           | Default                 | Used for                             |
+| ------------------------------- | ----------------------- | ------------------------------------ |
+| `--foxy-color-primary`          | `#1d4ed8`               | Buttons, links, focus outline.       |
+| `--foxy-color-primary-contrast` | `#ffffff`               | Text on a primary button.            |
+| `--foxy-color-text`             | `#1f2937`               | Body text.                           |
+| `--foxy-color-muted`            | `#4b5563`               | Hints and secondary text.            |
+| `--foxy-color-surface`          | `#ffffff`               | Inputs, cards and secondary buttons. |
+| `--foxy-color-border`           | `#6b7280`               | Input and card borders.              |
+| `--foxy-color-danger`           | `#b91c1c`               | Error text and invalid inputs.       |
+| `--foxy-radius`                 | `6px`                   | Corner radius.                       |
+| `--foxy-space`                  | `16px`                  | Base spacing.                        |
+| `--foxy-font`                   | `system-ui, sans-serif` | Font family.                         |
+
+The tokens are registered with `@property` (`inherits: true`) so a value on `:root` or on a wrapper reaches the components and the defaults still apply when you set nothing. The colour tokens must be colours and the radius and space tokens lengths. An invalid value is ignored and the default is used.
+
+Class hooks:
+
+| Class                    | Element                                        |
+| ------------------------ | ---------------------------------------------- |
+| `foxy-form`              | A form.                                        |
+| `foxy-field`             | A label, its input and its error.              |
+| `foxy-label`             | A field label.                                 |
+| `foxy-input`             | An input or select.                            |
+| `foxy-button`            | A primary button (submit buttons).             |
+| `foxy-button--secondary` | Any other button.                              |
+| `foxy-error`             | An error message next to a field.              |
+| `foxy-list`              | A list of rows (orders, subscriptions, items). |
+| `foxy-list-item`         | A row of such a list.                          |
+| `foxy-heading`           | A component heading.                           |
+
+Errors have a left bar and a warning sign as well as the danger colour, so they do not rely on colour alone. The stylesheet turns off its transitions when the visitor prefers reduced motion, and keyboard focus is always outlined.
+
+The `unstyled` prop adds `data-foxy-unstyled` to the component and leaves the default look off it. The rules that keep the component working stay: hiding content before it is ready, and `[hidden]`.
+
+```astro
+<SignInForm unstyled class="my-sign-in" />
+```
+
+If you give a package class a `display` value, also keep `[hidden]` working: the stylesheet does not use `!important`.
+
+### Events
+
+The client fires these on `document`:
+
+| Event                | When                                                         |
+| -------------------- | ------------------------------------------------------------ |
+| `foxy:signin`        | After a sign-in. `event.detail` is `{ forcePasswordReset }`. |
+| `foxy:signout`       | After a sign-out, or when the server ends the session.       |
+| `foxy:signup`        | As soon as an account exists, before `foxy:signin`.          |
+| `foxy:passwordreset` | After the password is changed.                               |
+| `foxy:error`         | When a request fails. `event.detail` is a `PortalError`.     |
+
+```js
+document.addEventListener("foxy:signin", () => {
+  console.log("signed in");
+});
+```
+
+### Browser client
+
+```ts
+import { baseFor, getClient, PortalError } from "@foxy.io/astro/portal/client";
+
+const client = getClient({ base: baseFor("shop.example.com") });
+
+if (client.isSignedIn()) {
+  try {
+    const customer = await client.get("/");
+  } catch (error) {
+    if (error instanceof PortalError) console.log(error.code);
+  }
+}
+```
+
+## Members middleware
+
+The middleware protects pages on the server. Use it for anything private: `<Show>` only hides content in the browser.
+
+```ts
+// src/middleware.ts
+import { foxyMembers } from "@foxy.io/astro/server";
+
+export const onRequest = foxyMembers({
+  store: import.meta.env.PUBLIC_FOXY_STORE_DOMAIN,
+  signInUrl: "/sign-in",
+  deniedUrl: "/upgrade",
+  rules: [
+    // The first rule that matches decides, so the most specific goes first.
+    { paths: ["/members/gold/*"], activeSubscription: { code: "gold" } },
+    { paths: ["/members/*"] },
+    { paths: ["/pro/*"], attribute: { name: "plan", value: "pro" } },
+  ],
+});
+```
+
+Options:
+
+- `store`: the store domain.
+- `signInUrl`: where signed-out visitors go, with `?redirect=<path>`. This page is never gated.
+- `deniedUrl`: where signed-in visitors who fail a rule go. Default: `signInUrl`.
+- `rules`: a list of `{ paths, activeSubscription?, attribute? }`.
+- `cacheSeconds`: how long Customer API answers are reused per session. Default 60.
+- `base`: the site's `base`. Default: Astro's configured base.
+
+Rule kinds:
+
+- No condition: the visitor must be signed in.
+- `activeSubscription: true`: any active subscription. `{ code: "gold" }`: an active subscription with an item of that code.
+- `attribute: { name, value? }`: a customer attribute, with that exact value if you give one. Only attributes the customer can see are readable. A rule on a private attribute never passes. Use attributes that only the store sets.
+
+Details:
+
+- It needs on-demand rendering (an adapter), and the page needs `export const prerender = false`. Prerendered pages are not protected: a rule that matches one redirects everyone to sign-in, and the middleware logs a warning.
+- Rules match page paths only, not assets, endpoints, actions or server islands. Paths are case-sensitive. A rule matches with or without the site's `base`.
+- Subscription rules read up to 300 subscriptions and trust the subscription's active flag. Attribute rules read the first 300 attributes.
+- Customer API answers are cached for 60 seconds by default, under a hashed copy of the session token. A customer who cancels can keep access for up to that long. Set `cacheSeconds` to change it.
+- Responses for protected pages carry `Cache-Control: private, no-store`.
+- Malformed paths (dot segments, backslashes, over-long paths) get a 400.
+- If the Customer API cannot be reached, the visitor gets a 503.
+
+Check a customer inside a page or endpoint the middleware does not cover:
+
+```astro
+---
+import { getCustomer, requireCustomer } from "@foxy.io/astro/server";
+import { members } from "../members";
+
+export const prerender = false;
+
+const blocked = await requireCustomer(Astro, members, {
+  activeSubscription: true,
+});
+if (blocked) return blocked;
+
+const customer = await getCustomer(Astro, { store: members.store });
+---
+```
+
+Here `members` is a `MembersOptions` object shared with `src/middleware.ts`. If you do not return the response `requireCustomer` gives you, the page renders for everyone.
+
+To type `Astro.locals.foxy`, add to `src/env.d.ts`:
+
+```ts
+declare namespace App {
+  interface Locals {
+    foxy: import("@foxy.io/astro/server").FoxyLocals;
+  }
+}
+```
+
+## Integration follow-up
+
+Not in the package yet:
+
+- A `members` option on the Astro integration, so the integration can pass Astro's `base` to the middleware and set it up for you. For now, register the middleware yourself and pass `base` if your site has one.
+- A build-time warning for protected pages that are prerendered. Today the middleware logs a warning when it handles such a page.
+
+## Status
+
+The components are tested with unit tests and against a development store's API. These flows are not yet verified in a real browser: the captcha, saving a card, and arriving from another site. The default styles have not been checked visually.
 
 ## License
 

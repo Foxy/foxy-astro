@@ -13,9 +13,18 @@ interface Props {
   storage?: "cookie" | "local";
   labels?: Record<string, string>;
   class?: string;
+  /** Leaves out the default styles, so the site styles the elements itself. */
+  unstyled?: boolean;
 }
 
-const { redirect, store, storage, labels, class: className } = Astro.props;
+const {
+  redirect,
+  store,
+  storage,
+  labels,
+  unstyled,
+  class: className,
+} = Astro.props;
 
 const domain = store ?? import.meta.env.PUBLIC_FOXY_STORE_DOMAIN;
 if (!domain) {
@@ -30,19 +39,24 @@ const id = `foxy-sign-up-${crypto.randomUUID().slice(0, 8)}`;
 ---
 
 <foxy-astro-sign-up
-  class:list={["foxy-sign-up", className]}
+  class:list={["foxy-portal", "foxy-sign-up", className]}
   base={baseFor(domain)}
   storage={storage}
   labels={labels ? JSON.stringify(labels) : undefined}
   redirect={redirect}
   data-foxy-cloak
+  data-foxy-unstyled={unstyled ? "" : undefined}
   hidden
 >
   <p class="foxy-message" data-foxy-live role="status" aria-live="polite"></p>
 
   <div data-foxy="content">
     <section class="foxy-view" aria-labelledby={`${id}-title`}>
-      <h2 class="foxy-title" id={`${id}-title`} data-foxy="signup-title">
+      <h2
+        class="foxy-title foxy-heading"
+        id={`${id}-title`}
+        data-foxy="signup-title"
+      >
         {l.signUpTitle}
       </h2>
       <form class="foxy-form" data-foxy-form="signup" method="post" novalidate>
@@ -61,7 +75,7 @@ const id = `foxy-sign-up-${crypto.randomUUID().slice(0, 8)}`;
             aria-describedby={`${id}-first-name-error`}
           />
           <p
-            class="foxy-field-error"
+            class="foxy-field-error foxy-error"
             id={`${id}-first-name-error`}
             data-foxy="signup-first-name-error"
             hidden
@@ -82,7 +96,7 @@ const id = `foxy-sign-up-${crypto.randomUUID().slice(0, 8)}`;
             aria-describedby={`${id}-last-name-error`}
           />
           <p
-            class="foxy-field-error"
+            class="foxy-field-error foxy-error"
             id={`${id}-last-name-error`}
             data-foxy="signup-last-name-error"
             hidden
@@ -104,7 +118,7 @@ const id = `foxy-sign-up-${crypto.randomUUID().slice(0, 8)}`;
             aria-describedby={`${id}-email-error`}
           />
           <p
-            class="foxy-field-error"
+            class="foxy-field-error foxy-error"
             id={`${id}-email-error`}
             data-foxy="signup-email-error"
             hidden
@@ -126,7 +140,7 @@ const id = `foxy-sign-up-${crypto.randomUUID().slice(0, 8)}`;
             aria-describedby={`${id}-password-error`}
           />
           <p
-            class="foxy-field-error"
+            class="foxy-field-error foxy-error"
             id={`${id}-password-error`}
             data-foxy="signup-password-error"
             hidden
@@ -148,7 +162,7 @@ const id = `foxy-sign-up-${crypto.randomUUID().slice(0, 8)}`;
             aria-describedby={`${id}-confirm-error`}
           />
           <p
-            class="foxy-field-error"
+            class="foxy-field-error foxy-error"
             id={`${id}-confirm-error`}
             data-foxy="signup-confirm-error"
             hidden
@@ -175,14 +189,14 @@ const id = `foxy-sign-up-${crypto.randomUUID().slice(0, 8)}`;
             {l.termsLink}
           </a>
           <p
-            class="foxy-field-error"
+            class="foxy-field-error foxy-error"
             id={`${id}-terms-error`}
             data-foxy="signup-terms-error"
             hidden
           ></p>
         </div>
         <div data-foxy="signup-captcha"></div>
-        <button type="submit" class="foxy-button foxy-button-primary">
+        <button type="submit" class="foxy-button">
           {l.signUp}
         </button>
       </form>

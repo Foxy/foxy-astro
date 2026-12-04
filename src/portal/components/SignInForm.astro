@@ -12,6 +12,8 @@ interface Props {
   storage?: "cookie" | "local";
   labels?: Record<string, string>;
   class?: string;
+  /** Leaves out the default styles, so the site styles the elements itself. */
+  unstyled?: boolean;
 }
 
 const {
@@ -20,6 +22,7 @@ const {
   store,
   storage,
   labels,
+  unstyled,
   class: className,
 } = Astro.props;
 
@@ -36,13 +39,14 @@ const id = `foxy-sign-in-${crypto.randomUUID().slice(0, 8)}`;
 ---
 
 <foxy-astro-sign-in
-  class:list={["foxy-sign-in", className]}
+  class:list={["foxy-portal", "foxy-sign-in", className]}
   base={baseFor(domain)}
   storage={storage}
   labels={labels ? JSON.stringify(labels) : undefined}
   redirect={redirect}
   skip-password-reset={skipPasswordReset ? "" : undefined}
   data-foxy-cloak
+  data-foxy-unstyled={unstyled ? "" : undefined}
 >
   <p class="foxy-message" data-foxy-live role="status" aria-live="polite"></p>
 
@@ -52,7 +56,7 @@ const id = `foxy-sign-in-${crypto.randomUUID().slice(0, 8)}`;
     aria-labelledby={`${id}-signin-title`}
   >
     <h2
-      class="foxy-title"
+      class="foxy-title foxy-heading"
       id={`${id}-signin-title`}
       data-foxy="signin-title"
       tabindex="-1"
@@ -76,7 +80,7 @@ const id = `foxy-sign-in-${crypto.randomUUID().slice(0, 8)}`;
           aria-describedby={`${id}-signin-email-error`}
         />
         <p
-          class="foxy-field-error"
+          class="foxy-field-error foxy-error"
           id={`${id}-signin-email-error`}
           data-foxy="signin-email-error"
           hidden
@@ -98,13 +102,13 @@ const id = `foxy-sign-in-${crypto.randomUUID().slice(0, 8)}`;
           aria-describedby={`${id}-signin-password-error`}
         />
         <p
-          class="foxy-field-error"
+          class="foxy-field-error foxy-error"
           id={`${id}-signin-password-error`}
           data-foxy="signin-password-error"
           hidden
         ></p>
       </div>
-      <button type="submit" class="foxy-button foxy-button-primary">
+      <button type="submit" class="foxy-button">
         {l.signIn}
       </button>
     </form>
@@ -120,7 +124,7 @@ const id = `foxy-sign-in-${crypto.randomUUID().slice(0, 8)}`;
     hidden
   >
     <h2
-      class="foxy-title"
+      class="foxy-title foxy-heading"
       id={`${id}-forgot-title`}
       data-foxy="forgot-title"
       tabindex="-1"
@@ -145,13 +149,13 @@ const id = `foxy-sign-in-${crypto.randomUUID().slice(0, 8)}`;
           aria-describedby={`${id}-forgot-email-error`}
         />
         <p
-          class="foxy-field-error"
+          class="foxy-field-error foxy-error"
           id={`${id}-forgot-email-error`}
           data-foxy="forgot-email-error"
           hidden
         ></p>
       </div>
-      <button type="submit" class="foxy-button foxy-button-primary">
+      <button type="submit" class="foxy-button">
         {l.sendReset}
       </button>
     </form>
@@ -170,7 +174,7 @@ const id = `foxy-sign-in-${crypto.randomUUID().slice(0, 8)}`;
     hidden
   >
     <h2
-      class="foxy-title"
+      class="foxy-title foxy-heading"
       id={`${id}-reset-title`}
       data-foxy="reset-title"
       tabindex="-1"
@@ -195,7 +199,7 @@ const id = `foxy-sign-in-${crypto.randomUUID().slice(0, 8)}`;
           aria-describedby={`${id}-reset-password-error`}
         />
         <p
-          class="foxy-field-error"
+          class="foxy-field-error foxy-error"
           id={`${id}-reset-password-error`}
           data-foxy="reset-password-error"
           hidden
@@ -217,13 +221,13 @@ const id = `foxy-sign-in-${crypto.randomUUID().slice(0, 8)}`;
           aria-describedby={`${id}-reset-confirm-error`}
         />
         <p
-          class="foxy-field-error"
+          class="foxy-field-error foxy-error"
           id={`${id}-reset-confirm-error`}
           data-foxy="reset-confirm-error"
           hidden
         ></p>
       </div>
-      <button type="submit" class="foxy-button foxy-button-primary">
+      <button type="submit" class="foxy-button">
         {l.savePassword}
       </button>
     </form>
