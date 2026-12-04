@@ -144,8 +144,8 @@ export abstract class FoxyFormElement extends FoxyElement {
       case "unauthorized":
         return labels.sessionEnded;
       default:
-        // The API also answers a hit rate limit with a plain server error,
-        // which is why this label asks the customer to wait after several tries.
+        // This label asks the customer to wait after several tries, so it
+        // also fits a limit that is not reported as one.
         return labels.serverError;
     }
   }

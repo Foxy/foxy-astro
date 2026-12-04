@@ -205,13 +205,13 @@ export function formatDate(date: Date): string {
  * plus `max`, outside the disallowed dates and ranges, and on an allowed day.
  * A disallowed entry that cannot be read blocks every date.
  *
- * Sunday counts as day 7 and as day 0. The store's settings number Sunday 7;
- * the server may still refuse it, in which case its message is shown.
+ * Sunday counts as day 7 and as day 0. The store's settings number Sunday 7.
+ * When the store refuses a date, the element shows the store's message.
  *
- * The server may start its day at a different midnight than the browser, so
+ * The store may start its day at a different midnight than the browser, so
  * `min` and `max` are checked against the date's midnight in the browser's
  * zone and in UTC, and the date must pass both. At the edges that can be up to
- * a day stricter than the server; it is never looser than either reading.
+ * a day stricter than the store; it is never looser than either reading.
  */
 export function isDateAllowed(
   date: string,

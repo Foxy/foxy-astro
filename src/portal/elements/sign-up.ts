@@ -102,10 +102,10 @@ interface Offer {
 }
 
 /**
- * Sign-up form. The form is in the page's HTML and stays hidden until the
- * store's settings say sign-up is on; the server does not enforce that
- * setting, so this check is the only guard. Without a readable setting no
- * form is offered. The hCaptcha widget is invisible and runs on submit.
+ * Sign-up form. The form is in the page's HTML and is offered only when the
+ * store's settings enable sign-up. Without a readable setting no form is
+ * offered and nothing is sent. The hCaptcha widget is invisible and runs on
+ * submit.
  */
 export class FoxySignUp extends FoxyFormElement {
   protected readonly forms = ["signup"] as const;
@@ -401,8 +401,8 @@ export class FoxySignUp extends FoxyFormElement {
         return;
       }
       if (error.status === 400) {
-        // The endpoint answers 400 for a failed check and for a body it
-        // refuses, an email address in particular.
+        // One message for every 400: it covers a failed security check and
+        // a refused email address.
         this.#reject("signup-email", labels.captchaFailed);
         return;
       }

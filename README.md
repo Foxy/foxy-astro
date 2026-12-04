@@ -210,7 +210,7 @@ import { SignInForm } from "@foxy.io/astro/portal";
 - After sign-in the visitor goes to the `?redirect=` URL parameter when it is a path on your site. Any other value of that parameter is ignored. If there is no valid parameter, the `redirect` prop is used when it is an http(s) address or a path.
 - Set `redirect` to a constant. It is not checked like `?redirect=`: a value taken from the URL or user input can send visitors to another site.
 - "Forgot password?" emails a temporary password. Signing in with it asks for a new password. `skipPasswordReset` turns that step off.
-- Rate limits can come back as a generic server error. The default labels tell the visitor to wait.
+- On a generic server error, the default label asks the visitor to wait a while if they have tried several times.
 
 #### SignUpForm
 
@@ -224,9 +224,9 @@ import { SignUpForm } from "@foxy.io/astro/portal";
 
 - Props: `redirect`. After sign-up the visitor goes to the `?redirect=` URL parameter when it is a path on your site, as in SignInForm; otherwise to `redirect`.
 - Set `redirect` to a constant. It is not checked like `?redirect=`: a value taken from the URL or user input can send visitors to another site.
-- The form is hidden unless the store's settings turn sign-up on. If the settings cannot be loaded, the component shows an error message instead of the form.
+- The form is offered only when the store's settings enable sign-up. If the settings cannot be loaded, the component shows an error message instead of the form.
 - The form needs the store's security check to be hCaptcha. The hCaptcha script loads from `https://js.hcaptcha.com/`, and only when the form is offered. Your CSP must allow hCaptcha in `script-src`, `frame-src`, `style-src` and `connect-src`, for `https://hcaptcha.com` and `https://*.hcaptcha.com`. hCaptcha asks you not to list individual subdomains; see [hCaptcha's CSP documentation](https://docs.hcaptcha.com/) for the current list.
-- The terms checkbox is checked in the browser only. Nothing is recorded on the server. A `required` terms setting is not enforced when the store hides the terms.
+- The component checks the terms checkbox in the browser only and does not send the visitor's acceptance. When the store's settings hide the terms, the component shows no checkbox and does not require one.
 - If the account is created but the automatic sign-in fails, the form shows "account created, sign in". `foxy:signup` has already fired.
 
 #### SignOutButton
@@ -307,9 +307,9 @@ import { SubscriptionList } from "@foxy.io/astro/portal";
 ```
 
 - Lists up to 300 subscriptions and says so when it cuts the list.
-- Edit (frequency and next payment date) is offered for active subscriptions only, within the store's rules. The server checks them again.
-- Near midnight, the browser's limits on the next date can be up to one day stricter than the server's.
-- In allowed-days rules, Sunday is 0 or 7. A server may still refuse 7. Its message is shown.
+- Edit (frequency and next payment date) is offered for active subscriptions only, within the store's rules. When the store refuses a change, its message is shown.
+- Near midnight, the component's limits on the next date can be up to one day stricter than the store's.
+- In allowed-days rules, the component accepts Sunday as 0 or 7.
 - Dates are shown as the store's calendar dates.
 - A custom `row` slot must be an `<li>`.
 
