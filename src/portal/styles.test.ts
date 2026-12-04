@@ -1,9 +1,5 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-
-const css = readFileSync(resolve(import.meta.dirname, "styles.css"), "utf8");
-const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
+import { bare, css, declarations, parse, type Block } from "../../test/css";
 
 const TOKENS = [
   "--foxy-color-primary",
@@ -29,51 +25,7 @@ const FORWARDED = [
   "--foxy-space",
 ];
 
-interface Block {
-  selector: string;
-  body: string;
-}
-
-/** Style rules and `@property` blocks, with `@media` blocks flattened. */
-function parse(source: string): { rules: Block[]; properties: Block[] } {
-  const rules: Block[] = [];
-  const properties: Block[] = [];
-  const stack: string[] = [];
-  let start = 0;
-  for (let i = 0; i < source.length; i++) {
-    const ch = source[i];
-    if (ch === "{") {
-      stack.push(source.slice(start, i).trim());
-      start = i + 1;
-    } else if (ch === "}") {
-      const selector = stack.pop() ?? "";
-      const body = source.slice(start, i).trim();
-      if (!selector.startsWith("@media")) {
-        (selector.startsWith("@property") ? properties : rules).push({
-          selector,
-          body,
-        });
-      }
-      start = i + 1;
-    } else if (ch === ";" && stack.length === 0) {
-      start = i + 1;
-    }
-  }
-  return { rules, properties };
-}
-
 const { rules, properties } = parse(bare);
-
-function declarations(body: string): [string, string][] {
-  return body
-    .split(";")
-    .map((d) => d.trim())
-    .filter(Boolean)
-    .map((d) => [
-      d.slice(0, d.indexOf(":")).trim(),
-      d.slice(d.indexOf(":") + 1).trim(),
-    ]);
-}
 
 function property(token: string): Block[] {
   return properties.filter((p) => p.selector === `@property ${token}`);
@@ -118,7 +70,7 @@ describe("styles.css", () => {
       const names = rule.selector
         .replace(/\[[^\]]*\]/g, "")
         .replace(/::?[a-z-]+/g, " ")
-        .replace(/[(),>+~]/g, " ")
+        .replace(/[*(),>+~]/g, " ")
         .split(/\s+/)
         .filter(Boolean);
       expect(names.length, rule.selector).toBeGreaterThan(0);
@@ -130,10 +82,42 @@ describe("styles.css", () => {
     }
   });
 
-  it("has no !important, @import or url()", () => {
-    expect(bare).not.toMatch(/!\s*important/i);
+  it("has no @import or url()", () => {
     expect(bare).not.toMatch(/@import/i);
     expect(bare).not.toMatch(/url\(/i);
+  });
+
+  it("uses !important only on `display: none` in rules that target [hidden]", () => {
+    for (const rule of rules) {
+      for (const [name, value] of declarations(rule.body)) {
+        if (!/!\s*important/i.test(value)) continue;
+        expect(`${name}: ${value}`, rule.selector).toBe(
+          "display: none !important",
+        );
+        expect(rule.selector, rule.selector).toContain("[hidden]");
+      }
+    }
+    // Every rule that hides with [hidden] carries it, or site CSS such as
+    // `section { display: block }` would show the hidden views again.
+    for (const rule of rules.filter((r) => r.selector.includes("[hidden]"))) {
+      expect(rule.body, rule.selector).toMatch(/display:\s*none !important/);
+    }
+  });
+
+  it("gives every var(--foxy-*) the default of its registered token", () => {
+    const initial = (token: string) =>
+      declarations(property(token)[0].body).find(
+        ([name]) => name === "initial-value",
+      )![1];
+    const uses = [
+      ...bare.matchAll(/var\((--foxy-[a-z-]+)(?:,\s*([^()]*))?\)/g),
+    ];
+    expect(uses.length).toBeGreaterThan(20);
+    for (const [, token, fallback] of uses) {
+      expect(TOKENS, token).toContain(token);
+      expect(fallback?.trim(), `var(${token})`).toBe(initial(token));
+    }
+    expect(bare.match(/var\(--foxy-[a-z-]+\)/g)).toBeNull();
   });
 
   it("styles each class hook", () => {
@@ -162,7 +146,7 @@ describe("styles.css", () => {
       // A rule that skips the exclusion may only hide things.
       for (const [name, value] of declarations(rule.body)) {
         const hides =
-          (name === "display" && value === "none") ||
+          (name === "display" && value === "none !important") ||
           (name === "visibility" && value === "hidden");
         expect(hides, `${rule.selector} { ${name}: ${value} }`).toBe(true);
       }
@@ -199,8 +183,11 @@ describe("styles.css", () => {
   });
 
   it("marks errors with more than colour", () => {
-    const error = rules.find((r) => r.selector.endsWith(".foxy-error)"))!;
+    const error = rules.find(
+      (r) =>
+        /\.foxy-error:not\(/.test(r.selector) && !r.body.includes("content:"),
+    )!;
     expect(error.body).toMatch(/border-inline-start/);
-    expect(bare).toMatch(/\.foxy-error\)::before\s*\{[^}]*content:/);
+    expect(bare).toMatch(/\.foxy-error[^{]*\)::before\s*\{[^}]*content:/);
   });
 });

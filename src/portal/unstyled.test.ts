@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom-ssr
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { bare, parse } from "../../test/css";
 import CustomerProfile from "./components/CustomerProfile.astro";
 import OrderHistory from "./components/OrderHistory.astro";
 import PaymentMethod from "./components/PaymentMethod.astro";
@@ -106,5 +107,87 @@ describe("class hooks", () => {
         }
       }
     }
+  });
+});
+
+describe("unstyled inside another component", () => {
+  const presentational = parse(bare)
+    .rules.filter(
+      (rule) =>
+        !rule.selector.includes("[hidden]") &&
+        !rule.selector.includes("[data-foxy-cloak]"),
+    )
+    .flatMap((rule) => rule.selector.split(/,\s*(?=:where\()/))
+    .flatMap((selector) =>
+      // happy-dom has no :where(); its specificity does not matter here.
+      selector
+        .replace(/::before$/, "")
+        .replace(/^:where\(([\s\S]*)\)$/, "$1")
+        .split(/,\s*(?=\.foxy-portal|foxy-astro-)/),
+    )
+    .map((selector) => selector.replace(/\s+/g, " ").trim());
+
+  // happy-dom cannot evaluate `:not(<complex selector>)`. The stylesheet's
+  // `:not([data-foxy-unstyled] *)` means "no ancestor is unstyled", so the test
+  // takes it off the selector and checks the ancestors itself.
+  const NO_UNSTYLED_ANCESTOR = ":not([data-foxy-unstyled] *)";
+  const matching = (element: Element) =>
+    presentational.filter((selector) => {
+      const plain = selector.split(NO_UNSTYLED_ANCESTOR).join("");
+      if (!element.matches(plain)) return false;
+      return !(
+        selector.includes(NO_UNSTYLED_ANCESTOR) &&
+        element.parentElement?.closest("[data-foxy-unstyled]")
+      );
+    });
+
+  async function nested(wrapperProps: Record<string, unknown> = {}) {
+    const unstyled = await container.renderToString(SignInForm, {
+      props: { store: "shop.example.com", unstyled: true },
+    });
+    const styled = await container.renderToString(SignInForm, {
+      props: { store: "shop.example.com" },
+    });
+    const html = await container.renderToString(Show, {
+      props: { store: "shop.example.com", when: "signed-out", ...wrapperProps },
+      slots: { default: unstyled + styled },
+    });
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    document.body.append(host);
+    return host;
+  }
+
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("has presentational selectors to test", () => {
+    expect(presentational.length).toBeGreaterThan(15);
+  });
+
+  it("is not matched by any presentational selector, whatever wraps it", async () => {
+    const host = await nested();
+    const [unstyled, styled] = host.querySelectorAll("foxy-astro-sign-in");
+    expect(unstyled.hasAttribute("data-foxy-unstyled")).toBe(true);
+    expect(matching(unstyled)).toEqual([]);
+    for (const element of unstyled.querySelectorAll("*")) {
+      expect(matching(element), element.outerHTML.slice(0, 60)).toEqual([]);
+    }
+    // The styled sibling in the same wrapper still gets the default look.
+    expect(matching(styled).length).toBeGreaterThan(0);
+    expect(
+      matching(styled.querySelector(".foxy-input")!).length,
+    ).toBeGreaterThan(0);
+    expect(
+      matching(styled.querySelector(".foxy-button")!).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("leaves everything inside an unstyled wrapper unstyled", async () => {
+    const host = await nested({ unstyled: true });
+    const [, styled] = host.querySelectorAll("foxy-astro-sign-in");
+    expect(matching(styled)).toEqual([]);
+    expect(matching(styled.querySelector(".foxy-input")!)).toEqual([]);
   });
 });
