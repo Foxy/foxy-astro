@@ -1,9 +1,13 @@
-/// <reference types="vitest/config" />
-import { getViteConfig } from "astro/config";
+import { defineConfig } from "vitest/config";
 
-export default getViteConfig({
+// Plain Vitest config: tests build fixture sites with Astro's own build API, so they must not
+// run through Astro's Vite plugins (which remap the `astro` import).
+export default defineConfig({
   test: {
-    include: ["src/**/*.test.ts"],
+    include: ["test/**/*.test.ts"],
     passWithNoTests: true,
+    // Each fixture build runs a full Astro build.
+    testTimeout: 60_000,
+    env: { ASTRO_TELEMETRY_DISABLED: "1" },
   },
 });

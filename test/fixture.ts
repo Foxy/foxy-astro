@@ -1,0 +1,78 @@
+import { build } from "astro";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import foxy, { type FoxyOptions } from "@foxy.io/astro";
+
+// Inside the package so fixture sites resolve `astro`, and Vite resolves `@foxy.io/astro` (self-reference),
+// and inside node_modules so they stay out of git.
+const FIXTURES_DIR = fileURLToPath(
+  new URL("../node_modules/.cache/fixtures/", import.meta.url),
+);
+
+export interface Fixture {
+  /** Options passed to the integration. */
+  options: FoxyOptions;
+  /** Source files by path relative to `src/pages/`, e.g. `{ "index.astro": "..." }`. */
+  pages: Record<string, string>;
+}
+
+/** An error that failed the build; Astro errors carry a `hint` the CLI shows under the message. */
+export type BuildError = Error & { hint?: string };
+
+/** Generated files by path relative to the output directory, or the error that failed the build. */
+export type FixtureResult =
+  | { files: Record<string, string>; error?: undefined }
+  | { files?: undefined; error: BuildError };
+
+/** Builds a small static Astro site that uses the integration. */
+export async function buildFixture({
+  options,
+  pages,
+}: Fixture): Promise<FixtureResult> {
+  await mkdir(FIXTURES_DIR, { recursive: true });
+  const root = await mkdtemp(join(FIXTURES_DIR, "site-"));
+  try {
+    for (const [path, content] of Object.entries(pages)) {
+      const file = join(root, "src", "pages", path);
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, content);
+    }
+    try {
+      await build({
+        root,
+        configFile: false,
+        output: "static",
+        logLevel: "silent",
+        integrations: [foxy(options)],
+      });
+    } catch (error) {
+      return {
+        error: error instanceof Error ? error : new Error(String(error)),
+      };
+    }
+    return { files: await readFiles(join(root, "dist")) };
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+async function readFiles(dir: string): Promise<Record<string, string>> {
+  const files: Record<string, string> = {};
+  for (const entry of await readdir(dir, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    if (!entry.isFile()) continue;
+    const path = join(entry.parentPath, entry.name);
+    files[relative(dir, path)] = await readFile(path, "utf8");
+  }
+  return files;
+}

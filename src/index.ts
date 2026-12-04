@@ -1,5 +1,3 @@
 // Public entry point for @foxy.io/astro.
-// Re-export components and types here as they're added, e.g.:
-// export { default as AddToCart } from "./AddToCart.astro";
-
-export {};
+// Cart components are exported from `@foxy.io/astro/cart`.
+export { default, type FoxyOptions } from "./integration.ts";
