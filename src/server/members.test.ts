@@ -1332,17 +1332,21 @@ describe("foxyMembers", () => {
       expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     });
 
-    it.each(["private, max-age=10", "no-cache", "no-store"])(
-      "keeps a private page value: %s",
-      async (value) => {
-        const { response } = await run(
-          MEMBERS,
-          context("/members", signedIn),
-          page({ "Cache-Control": value }),
-        );
-        expect(response.headers.get("Cache-Control")).toBe(value);
-      },
-    );
+    it.each([
+      "private, max-age=10",
+      "private, max-age=60",
+      "no-store",
+      "PRIVATE",
+      // A comma inside a quoted argument does not start a new directive.
+      'private, no-cache="Set-Cookie, public"',
+    ])("keeps a private page value: %s", async (value) => {
+      const { response } = await run(
+        MEMBERS,
+        context("/members", signedIn),
+        page({ "Cache-Control": value }),
+      );
+      expect(response.headers.get("Cache-Control")).toBe(value);
+    });
 
     it.each([
       "max-age=300",
@@ -1351,6 +1355,17 @@ describe("foxyMembers", () => {
       "private-ish, max-age=60",
       "PRIVATE, S-MAXAGE=5",
       "No-Store, Public",
+      "private, s-maxage=60",
+      // Shared caches may store it; they only revalidate.
+      "no-cache",
+      // Qualified: private only for the named header fields.
+      'private="Set-Cookie", max-age=600',
+      'no-cache="Set-Cookie", max-age=600',
+      "private=, max-age=600",
+      // The private is inside a quoted argument, not a directive.
+      'no-cache="Set-Cookie, private", max-age=600',
+      // An unclosed quote: not understood, so replaced.
+      'private, no-cache="Set-Cookie, public',
     ])(
       "replaces a page value that does not keep shared caches out: %s",
       async (value) => {
@@ -1363,7 +1378,7 @@ describe("foxyMembers", () => {
       },
     );
 
-    it.each(["Private, Max-Age=60", "NO-CACHE", "no-store, max-age=0"])(
+    it.each(["Private, Max-Age=60", "NO-STORE", "no-store, max-age=0"])(
       "matches directives case-insensitively: keeps %s",
       async (value) => {
         const { response } = await run(
@@ -1377,19 +1392,22 @@ describe("foxyMembers", () => {
   });
 
   describe("Cache-Control on other pages with a signed-in customer", () => {
-    it.each(["max-age=300", "public, max-age=600", "s-maxage=60"])(
-      "replaces %s",
-      async (value) => {
-        const { response } = await run(
-          MEMBERS,
-          context("/about", signedIn),
-          page({ "Cache-Control": value }),
-        );
-        expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-      },
-    );
+    it.each([
+      "max-age=300",
+      "public, max-age=600",
+      "s-maxage=60",
+      "no-cache",
+      'private="Set-Cookie", max-age=600',
+    ])("replaces %s", async (value) => {
+      const { response } = await run(
+        MEMBERS,
+        context("/about", signedIn),
+        page({ "Cache-Control": value }),
+      );
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    });
 
-    it.each(["private, max-age=60", "no-cache"])("keeps %s", async (value) => {
+    it.each(["private, max-age=60", "no-store"])("keeps %s", async (value) => {
       const { response } = await run(
         MEMBERS,
         context("/about", signedIn),
@@ -1511,7 +1529,9 @@ describe("getCustomer", () => {
     ["max-age=300", "private, no-store"],
     ["public, max-age=600", "private, no-store"],
     ["private, max-age=60", "private, max-age=60"],
-    ["no-cache", "no-cache"],
+    ["no-store", "no-store"],
+    ["no-cache", "private, no-store"],
+    ['private="Set-Cookie", max-age=600', "private, no-store"],
   ])(
     "in a page with Cache-Control %s and a customer, leaves %s",
     async (value, expected) => {
@@ -1554,11 +1574,28 @@ describe("requireCustomer", () => {
 
   it("keeps a Cache-Control header the page set", async () => {
     const ctx = context("/page", signedIn, {
-      response: { headers: new Headers({ "Cache-Control": "no-cache" }) },
+      response: {
+        headers: new Headers({ "Cache-Control": "private, max-age=60" }),
+      },
     });
     await requireCustomer(ctx as unknown as APIContext, opts());
-    expect(ctx.response?.headers.get("Cache-Control")).toBe("no-cache");
+    expect(ctx.response?.headers.get("Cache-Control")).toBe(
+      "private, max-age=60",
+    );
   });
+
+  it.each(["no-cache", 'no-cache="Set-Cookie", max-age=600'])(
+    "replaces %s, which shared caches may store",
+    async (value) => {
+      const ctx = context("/page", signedIn, {
+        response: { headers: new Headers({ "Cache-Control": value }) },
+      });
+      await requireCustomer(ctx as unknown as APIContext, opts());
+      expect(ctx.response?.headers.get("Cache-Control")).toBe(
+        "private, no-store",
+      );
+    },
+  );
 
   it("replaces a page value that allows shared caches", async () => {
     const ctx = context("/page", signedIn, {

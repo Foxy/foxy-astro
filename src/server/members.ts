@@ -213,8 +213,8 @@ export async function getCustomer(
  * cover. Returns null when the customer may see the page, after setting
  * `Astro.locals.foxy` and, in a page, marking the response `private,
  * no-store`. A Cache-Control value the page already set stays only when it
- * has `private`, `no-store` or `no-cache` and neither `public` nor
- * `s-maxage`. In an endpoint there is no response to mark: the endpoint must
+ * has `private` or `no-store` without an argument and neither `public` nor
+ * `s-maxage` (see `isPrivateEnough`). In an endpoint there is no response to mark: the endpoint must
  * set `Cache-Control: private, no-store` on its own response. Otherwise
  * returns the response for the page to return: a redirect to `signInUrl` or
  * `deniedUrl`, or a 503.
@@ -673,20 +673,73 @@ function signInLocation(signInUrl: string, url: URL): string {
 
 /**
  * Whether a page's own Cache-Control value may stay on a response that may
- * hold customer data: it must have `private`, `no-store` or `no-cache`, and
- * neither `public` nor `s-maxage`. A plain `max-age` lets shared caches store
- * the response, so it does not count. Directive names are compared whole and
- * case-insensitively: `x-private-thing` is not `private`.
+ * hold customer data: it must have `private` or `no-store` without an
+ * argument, and neither `public` nor `s-maxage`. Anything else lets a shared
+ * cache store the response: a plain `max-age`, `no-cache` (stored, only
+ * revalidated), and `private="..."` or `no-cache="..."`, which cover only the
+ * named header fields. Directive names are compared whole and
+ * case-insensitively (`x-private-thing` is not `private`); a comma inside a
+ * quoted argument does not start a directive; a value with an unclosed quote
+ * does not count.
  */
 function isPrivateEnough(value: string | null): boolean {
   if (value === null) return false;
-  const names = new Set(
-    value
-      .split(",")
-      .map((directive) => directive.split("=")[0].trim().toLowerCase()),
+  const list = directives(value);
+  if (!list) return false;
+  if (list.some(({ name }) => name === "public" || name === "s-maxage")) {
+    return false;
+  }
+  return list.some(
+    ({ name, hasArgument }) =>
+      !hasArgument && (name === "private" || name === "no-store"),
   );
-  if (names.has("public") || names.has("s-maxage")) return false;
-  return names.has("private") || names.has("no-store") || names.has("no-cache");
+}
+
+/**
+ * The directives of a Cache-Control value: each name in lower case, and
+ * whether it has an `=` argument. Commas inside a quoted argument (with `\`
+ * escapes) do not split. Null when a quote is not closed.
+ */
+function directives(
+  value: string,
+): Array<{ name: string; hasArgument: boolean }> | null {
+  const parts: string[] = [];
+  let current = "";
+  let quoted = false;
+  for (let i = 0; i < value.length; i++) {
+    const char = value[i];
+    if (quoted) {
+      if (char === "\\") {
+        current += char + (value[i + 1] ?? "");
+        i++;
+        continue;
+      }
+      if (char === '"') quoted = false;
+      current += char;
+    } else if (char === '"') {
+      quoted = true;
+      current += char;
+    } else if (char === ",") {
+      parts.push(current);
+      current = "";
+    } else {
+      current += char;
+    }
+  }
+  if (quoted) return null;
+  parts.push(current);
+  return parts
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const equals = part.indexOf("=");
+      return {
+        name: (equals === -1 ? part : part.slice(0, equals))
+          .trim()
+          .toLowerCase(),
+        hasArgument: equals !== -1,
+      };
+    });
 }
 
 /** A response that may hold customer data must never be stored by a shared cache. */
