@@ -2,6 +2,7 @@
 import type { Window as HappyWindow } from "happy-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getClient } from "../client/client";
+import { writeSession } from "../client/cookies";
 import { FoxyElement, define } from "./base";
 
 let baseCount = 0;
@@ -247,6 +248,120 @@ describe("FoxyElement", () => {
     await vi.waitFor(() => expect(error).toHaveBeenCalledTimes(1));
     expect(error.mock.calls[0][0]).toMatchObject({
       message: "from the current connection",
+    });
+  });
+
+  describe("pages shown again", () => {
+    function session(token: string) {
+      writeSession(
+        {
+          sessionToken: token,
+          jwt: "j",
+          start: new Date().toISOString(),
+          expiresIn: 3600,
+        },
+        document,
+      );
+    }
+
+    /** A `pageshow` event; `persisted` is true for a back/forward cache restore. */
+    function pageshow(persisted: boolean) {
+      const event = new Event("pageshow");
+      Object.defineProperty(event, "persisted", { value: persisted });
+      window.dispatchEvent(event);
+    }
+
+    function becomeVisible() {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+    }
+
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+    afterEach(() => {
+      for (const pair of document.cookie.split(";")) {
+        const name = pair.split("=")[0].trim();
+        if (name) {
+          document.cookie = `${name}=; Path=/; Max-Age=0`;
+          document.cookie = `${name}=; Path=/; Max-Age=0; Domain=shop.example.com`;
+        }
+      }
+    });
+
+    it("renders again when the page is restored from the back/forward cache", async () => {
+      const element = makeProbe();
+      document.body.append(element);
+      await vi.waitFor(() => expect(renders).toBe(1));
+
+      pageshow(true);
+      await vi.waitFor(() => expect(renders).toBe(2));
+    });
+
+    it("does not render again for a normal page show", async () => {
+      const element = makeProbe();
+      document.body.append(element);
+      await vi.waitFor(() => expect(renders).toBe(1));
+      pageshow(false);
+      await settle();
+      expect(renders).toBe(1);
+    });
+
+    it("renders again on becoming visible when the session changed meanwhile", async () => {
+      session("first");
+      const element = makeProbe();
+      document.body.append(element);
+      await vi.waitFor(() => expect(renders).toBe(1));
+      await settle();
+
+      // Another tab signed in as someone else.
+      session("second");
+      becomeVisible();
+      await vi.waitFor(() => expect(renders).toBe(2));
+
+      // Nothing changed since: no render.
+      becomeVisible();
+      await settle();
+      expect(renders).toBe(2);
+    });
+
+    it("does not render or call the API on becoming visible with the same session", async () => {
+      session("same");
+      const element = makeProbe();
+      const fetchMock = vi.fn<typeof fetch>();
+      const base = `https://base-${++baseCount}.example.com/s/customer`;
+      getClient({ base, fetch: fetchMock });
+      element.setAttribute("base", base);
+      document.body.append(element);
+      await vi.waitFor(() => expect(renders).toBe(1));
+      await settle();
+      becomeVisible();
+      await settle();
+      expect(renders).toBe(1);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("ignores visibilitychange while hidden", async () => {
+      const element = makeProbe();
+      document.body.append(element);
+      await vi.waitFor(() => expect(renders).toBe(1));
+      await settle();
+      session("other");
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      document.dispatchEvent(new Event("visibilitychange"));
+      await settle();
+      expect(renders).toBe(1);
+    });
+
+    it("stops listening when disconnected", async () => {
+      const element = makeProbe();
+      document.body.append(element);
+      await vi.waitFor(() => expect(renders).toBe(1));
+      element.remove();
+      session("other");
+      pageshow(true);
+      becomeVisible();
+      await settle();
+      expect(renders).toBe(1);
     });
   });
 

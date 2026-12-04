@@ -559,7 +559,7 @@ describe("foxy-astro-profile: saving the profile", () => {
     );
     $(element, "first-name").value = "Augusta";
     submit(element, "profile");
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await vi.waitFor(() => expect(writes()).toHaveLength(1));
     element.remove();
     finish();
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -604,6 +604,89 @@ describe("foxy-astro-profile: saving the profile", () => {
     $(element, "first-name").value = "Augusta";
     submit(element, "profile");
     await vi.waitFor(() => expect(live(element)).toBe(L.networkError));
+  });
+});
+
+describe("foxy-astro-profile: another customer signed in elsewhere", () => {
+  // Another tab signs in as someone else: this tab gets no event, only the
+  // changed session cookie.
+  function switchCustomerElsewhere() {
+    signedInSession("other-token");
+  }
+
+  function expectCleared(element: HTMLElement) {
+    expect(element.hidden).toBe(true);
+    for (const name of ["first-name", "last-name", "email"]) {
+      expect($(element, name).value).toBe("");
+    }
+    expect($(element, "summary-email").textContent).toBe("");
+  }
+
+  it("does not show a customer loaded for the previous session", async () => {
+    let release!: () => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          release = () => resolve(json(customer));
+        }),
+    );
+    signedInSession();
+    const element = await mount();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    switchCustomerElsewhere();
+    release();
+    await revealed(element);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expectCleared(element);
+  });
+
+  it("sends no profile change and clears the form when the session changed before the save", async () => {
+    const element = await mountSignedIn();
+    switchCustomerElsewhere();
+    $(element, "first-name").value = "Augusta";
+    submit(element, "profile");
+    await vi.waitFor(() => expectCleared(element));
+    expect(writes()).toEqual([]);
+    expect(live(element)).not.toBe(L.profileSaved);
+  });
+
+  it("clears the form instead of showing the result when the session changed during the save", async () => {
+    const element = await mountSignedIn();
+    const normal = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === "PATCH") switchCustomerElsewhere();
+      return normal(url, init);
+    });
+    $(element, "first-name").value = "Augusta";
+    submit(element, "profile");
+    await vi.waitFor(() => expectCleared(element));
+    expect(writes()).toHaveLength(1);
+    expect(live(element)).not.toBe(L.profileSaved);
+    // The other customer's data is not read in to replace it.
+    expect(requests().map((r) => r.method)).toEqual(["GET", "PATCH"]);
+  });
+
+  it("sends no password change and clears the form when the session changed before it", async () => {
+    const element = await mountSignedIn();
+    switchCustomerElsewhere();
+    fillPasswords(element);
+    submit(element, "password");
+    await vi.waitFor(() => expectCleared(element));
+    expect(writes()).toEqual([]);
+    for (const input of passwordInputs(element)) expect(input.value).toBe("");
+  });
+
+  it("does not announce a password change when the session changed during it", async () => {
+    const element = await mountSignedIn();
+    const normal = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === "PATCH") switchCustomerElsewhere();
+      return normal(url, init);
+    });
+    fillPasswords(element);
+    submit(element, "password");
+    await vi.waitFor(() => expectCleared(element));
+    expect(live(element)).not.toBe(L.passwordChanged);
   });
 });
 

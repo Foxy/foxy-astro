@@ -6,13 +6,49 @@ import {
   passwordRule,
   type Task,
 } from "./form";
-import { goToRedirect } from "./redirect";
+import { navigate, nextTarget } from "./redirect";
 
 /**
  * `sessionStorage` key that holds the session key (a digest, never the token)
  * of the session whose forced password reset is still pending.
  */
 const RESET_FLAG = "foxy.portal.reset";
+
+/**
+ * `sessionStorage` key of the last forward: its target URL and when it
+ * started (`{ path, at }`), never a token.
+ */
+const FORWARD_MARK = "foxy.portal.forward";
+/** A forward that leads back to the sign-in form within this time is not repeated. */
+const BOUNCE_MS = 10_000;
+
+function markForward(target: string): void {
+  try {
+    globalThis.sessionStorage?.setItem(
+      FORWARD_MARK,
+      JSON.stringify({ path: target, at: Date.now() }),
+    );
+  } catch {
+    // Storage blocked: the loop guard is off, signing in still works.
+  }
+}
+
+/**
+ * Whether the last forward went to `target` a moment ago, so this page load
+ * is that forward coming back. Uses the mark up either way.
+ */
+function cameBackFrom(target: string): boolean {
+  try {
+    const raw = globalThis.sessionStorage?.getItem(FORWARD_MARK);
+    if (!raw) return false;
+    globalThis.sessionStorage.removeItem(FORWARD_MARK);
+    const mark = JSON.parse(raw) as { path?: unknown; at?: unknown } | null;
+    const age = Date.now() - Number(mark?.at);
+    return mark?.path === target && age >= 0 && age < BOUNCE_MS;
+  } catch {
+    return false;
+  }
+}
 
 type View = "signin" | "forgot" | "reset";
 
@@ -97,7 +133,32 @@ export class FoxySignIn extends FoxyFormElement {
       return;
     }
     this.#endReset();
-    if (!this.#goToTarget() && this.#view() === "reset") this.#show("signin");
+    const target = this.#target();
+    if (!target) {
+      if (this.#view() === "reset") this.#show("signin");
+      return;
+    }
+    if (cameBackFrom(target)) {
+      // The page sent the visitor straight back, for example because the
+      // site's server refused the session or the page: forwarding again
+      // would loop.
+      this.#show("signin");
+      this.announce(this.labels.forwardReturned);
+      return;
+    }
+    // The session in the browser may be one the API no longer accepts: ask
+    // before leaving. A 401 ends the session, and the render that follows
+    // shows the form.
+    try {
+      await this.client.get("/", { fresh: true, signal });
+    } catch (error) {
+      if (signal.aborted || this.#leaving || this.flow) return;
+      this.#show("signin");
+      this.announce(this.messageFor(error));
+      return;
+    }
+    if (signal.aborted || this.#leaving || this.flow) return;
+    this.#forward(target);
   }
 
   /** Forgets a pending forced reset: the flag, the key and the password. */
@@ -256,21 +317,30 @@ export class FoxySignIn extends FoxyFormElement {
     if (!this.#goToTarget()) this.#show("signin");
   }
 
+  /** The redirect target, or null when there is none or it is the current page. */
+  #target(): string | null {
+    return nextTarget(
+      this.getAttribute("redirect") ?? undefined,
+      this.hasAttribute("allow-external-redirect"),
+    );
+  }
+
   /**
-   * Navigates to the redirect target. Returns false, and stays, when there is
-   * none or it is the current page.
+   * Navigates to the redirect target, after a sign-in or a password change.
+   * Returns false, and stays, when there is none or it is the current page.
    */
   #goToTarget(): boolean {
-    if (
-      !goToRedirect(
-        this.getAttribute("redirect") ?? undefined,
-        this.hasAttribute("allow-external-redirect"),
-      )
-    ) {
-      return false;
-    }
-    this.#leaving = true;
+    const target = this.#target();
+    if (!target) return false;
+    this.#forward(target);
     return true;
+  }
+
+  /** Leaves for `target`, noting it so that a bounce straight back is caught. */
+  #forward(target: string): void {
+    markForward(target);
+    this.#leaving = true;
+    navigate(target);
   }
 
   #view(): View | null {

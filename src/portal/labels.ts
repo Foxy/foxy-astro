@@ -9,6 +9,8 @@ export const defaultLabels: Record<string, string> = {
   signIn: "Sign in",
   forgotPassword: "Forgot password?",
   signedIn: "You are signed in.",
+  forwardReturned:
+    "You are signed in, but the page you asked for sent you back here. Your account may not have access to it.",
 
   // Sign-in form: forgot-password view
   forgotTitle: "Reset your password",

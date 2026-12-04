@@ -207,6 +207,7 @@ import { SignInForm } from "@foxy.io/astro/portal";
 
 - Props: `redirect`, `allowExternalRedirect`, `skipPasswordReset`.
 - Wrap it in `<Show when="signed-out">`, or pass `redirect`, so a signed-in visitor does not see a form.
+- A visitor who arrives already signed in is sent on to the redirect target once the Customer API confirms the session. If the session is no longer valid, the form is shown instead. If the visitor was sent on from this form a few seconds ago and has come straight back (for example because the members middleware refused the page), the form shows a message instead of sending them on again. That check uses `sessionStorage` (the target and a time, no token) and is skipped when storage is blocked.
 - After sign-in the visitor goes to the `?redirect=` URL parameter when it is a path on your site. Any other value of that parameter is ignored, always. If there is no valid parameter, the `redirect` prop is used.
 - `redirect` must be a path on your site, such as `/account`, or an address with your site's origin. Anything else is ignored, with a console warning. `allowExternalRedirect` also accepts an http(s) address on another site; then set `redirect` to a constant, because a value taken from the URL or user input could send visitors to another site.
 - "Forgot password?" emails a temporary password. Signing in with it asks for a new password. `skipPasswordReset` turns that step off.
@@ -456,6 +457,8 @@ Rule kinds:
 
 Details:
 
+- The middleware reads the session from the `fx.customer` cookie, so the portal components on your site must use the default `storage="cookie"`. With `storage="local"` the middleware never sees the session.
+- `deniedUrl` should not be a page whose SignInForm sends signed-in visitors on to a protected path: a customer who fails the rule would be sent back and forth. Point it at a page that explains the requirement, such as an upgrade page.
 - It needs on-demand rendering (an adapter). With Astro's default static output, each protected page needs `export const prerender = false`; with `output: "server"` pages are on-demand already. Prerendered pages are not protected: a rule that matches one redirects everyone to sign-in, and the middleware logs a warning.
 - A rule covers the paths it lists. Static assets are not checked. Endpoints, actions and server islands have their own paths, so a page's rule does not cover them: add rules for their paths or check the customer inside them.
 - Paths are case-sensitive. A rule matches with or without the site's `base`.

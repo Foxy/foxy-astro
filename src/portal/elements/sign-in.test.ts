@@ -368,7 +368,7 @@ describe("foxy-astro-sign-in: signing in", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("goes to the redirect target when already signed in on connect, without uncloaking", async () => {
+  it("goes to the redirect target when already signed in on connect, after confirming the session, without uncloaking", async () => {
     signedInSession();
     const element = await mount({ redirect: "/account" });
     await vi.waitFor(() =>
@@ -376,7 +376,10 @@ describe("foxy-astro-sign-in: signing in", () => {
     );
     await tick();
     expect(element.hasAttribute("data-foxy-cloak")).toBe(true);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(requests()).toEqual([{ method: "GET", path: "/", body: undefined }]);
+    expect(
+      new Headers(fetchMock.mock.calls[0][1]?.headers).get("Authorization"),
+    ).toBe("Bearer t");
   });
 
   it("does not navigate to the page it is on", async () => {
@@ -402,6 +405,152 @@ describe("foxy-astro-sign-in: signing in", () => {
     finish();
     await tick();
     expect(assign).not.toHaveBeenCalled();
+  });
+});
+
+describe("foxy-astro-sign-in: forwarding a signed-in visitor on load", () => {
+  const MARK = "foxy.portal.forward";
+
+  function mark(target: string, ageMs: number) {
+    sessionStorage.setItem(
+      MARK,
+      JSON.stringify({ path: target, at: NOW.getTime() - ageMs }),
+    );
+  }
+
+  it("shows the form, without navigating, when the server refuses the session", async () => {
+    signedInSession();
+    fetchMock.mockImplementation(async () => json({}, 401));
+    const element = await mount({ redirect: "/account" });
+    await revealed(element);
+    await tick();
+    expect(assign).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(5);
+    expect(readSession(document)).toBeNull();
+    expect(visibleViews(element)).toEqual(["signin"]);
+    expect(
+      new Set(requests().map(({ method, path }) => method + path)),
+    ).toEqual(new Set(["GET/"]));
+  });
+
+  it("shows the form and the reason, without navigating, when the check fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    signedInSession();
+    fetchMock.mockImplementation(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    const element = await mount({ redirect: "/account" });
+    await revealed(element);
+    expect(assign).not.toHaveBeenCalled();
+    expect(live(element)).toBe(L.networkError);
+    expect(visibleViews(element)).toEqual(["signin"]);
+  });
+
+  it("records the forward in sessionStorage: target and time, no token", async () => {
+    signedInSession();
+    await mount({ redirect: "/account" });
+    await vi.waitFor(() => expect(assign).toHaveBeenCalled());
+    const stored = sessionStorage.getItem(MARK)!;
+    const { path, at, ...rest } = JSON.parse(stored);
+    expect(path).toBe(`${ORIGIN}/account`);
+    // vi.waitFor moves the faked clock along a little.
+    expect(at - NOW.getTime()).toBeGreaterThanOrEqual(0);
+    expect(at - NOW.getTime()).toBeLessThan(1000);
+    expect(rest).toEqual({});
+    expect(stored).not.toContain('"t"');
+    expect(stored).not.toContain("jwt");
+  });
+
+  it("does not forward again when the last forward came straight back (a loop with the server)", async () => {
+    // Such as: the members middleware refused the session, or denied the
+    // page and sent the visitor to this sign-in page.
+    signedInSession();
+    mark(`${ORIGIN}/account`, 2000);
+    const element = await mount({ redirect: "/account" });
+    await revealed(element);
+    await tick();
+    expect(assign).not.toHaveBeenCalled();
+    expect(live(element)).toBe(L.forwardReturned);
+    expect(visibleViews(element)).toEqual(["signin"]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    // One-shot: the mark is used up.
+    expect(sessionStorage.getItem(MARK)).toBeNull();
+  });
+
+  it("does not forward again to a ?redirect= target that came straight back", async () => {
+    setUrl("/sign-in?redirect=/members/x");
+    signedInSession();
+    mark(`${ORIGIN}/members/x`, 500);
+    const element = await mount();
+    await revealed(element);
+    expect(assign).not.toHaveBeenCalled();
+    expect(live(element)).toBe(L.forwardReturned);
+  });
+
+  it("forwards when the last forward is older than a few seconds or went elsewhere", async () => {
+    signedInSession();
+    mark(`${ORIGIN}/account`, 60_000);
+    await mount({ redirect: "/account" });
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(`${ORIGIN}/account`),
+    );
+    document.body.replaceChildren();
+    assign.mockClear();
+    mark(`${ORIGIN}/elsewhere`, 500);
+    await mount({ redirect: "/account" });
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(`${ORIGIN}/account`),
+    );
+  });
+
+  it("guards a session kept in localStorage the same way", async () => {
+    base = `https://signin-local-${++baseCount}.example.com/s/customer`;
+    getClient({ base, storage: "local", fetch: fetchMock });
+    localStorage.setItem(
+      "session",
+      JSON.stringify({
+        session_token: "local-token",
+        jwt: "j",
+        expires_in: 3600,
+        date_created: NOW.toISOString(),
+      }),
+    );
+    try {
+      mark(`${ORIGIN}/account`, 1000);
+      const element = await mount({ redirect: "/account", storage: "local" });
+      await revealed(element);
+      expect(assign).not.toHaveBeenCalled();
+      expect(live(element)).toBe(L.forwardReturned);
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it("still signs in and forwards when sessionStorage throws", async () => {
+    const broken = {
+      getItem: () => {
+        throw new Error("blocked");
+      },
+      setItem: () => {
+        throw new Error("blocked");
+      },
+      removeItem: () => {
+        throw new Error("blocked");
+      },
+    };
+    vi.stubGlobal("sessionStorage", broken);
+    const element = await mount({ redirect: "/account" });
+    await revealed(element);
+    await signInWith(element);
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(`${ORIGIN}/account`),
+    );
+    document.body.replaceChildren();
+    assign.mockClear();
+    await mount({ redirect: "/account" });
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(`${ORIGIN}/account`),
+    );
   });
 });
 

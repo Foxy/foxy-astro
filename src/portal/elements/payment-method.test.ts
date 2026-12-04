@@ -621,16 +621,26 @@ describe("foxy-astro-payment-method: the card form", () => {
     element.style.setProperty("--foxy-color-danger", "#cc0000");
     element.style.setProperty("--foxy-radius", "6px");
     element.style.setProperty("--foxy-space", "12px");
-    // Unresolvable: left out.
-    element.style.setProperty("--foxy-color-border", "var(--missing)");
+    // The test DOM resolves an unknown var() to nothing, so the computed
+    // style reports one for a token the package maps: it is left out.
+    const real = window.getComputedStyle.bind(window);
+    const spy = vi
+      .spyOn(window, "getComputedStyle")
+      .mockImplementation((node, pseudo) => {
+        const computed = real(node, pseudo);
+        const read = computed.getPropertyValue.bind(computed);
+        computed.getPropertyValue = (name: string) =>
+          name === "--foxy-color-danger" ? "var(--missing)" : read(name);
+        return computed;
+      });
     const embed = await openCardForm(element);
+    expect(spy).toHaveBeenCalled();
     expect(embed.options.style).toEqual({
       "--lumo-body-text-color": "#112233",
       "--lumo-secondary-text-color": "#445566",
       "--lumo-base-color": "#ffffff",
       "--lumo-primary-color": "#ff0000",
       "--lumo-primary-text-color": "#ff0000",
-      "--lumo-error-text-color": "#cc0000",
       "--lumo-border-radius-m": "6px",
       "--lumo-space-m": "12px",
     });
@@ -863,7 +873,7 @@ describe("foxy-astro-payment-method: saving a card", () => {
     }
   });
 
-  it("saves one card at a time", async () => {
+  it("saves one card at a time and sends no removal while it saves", async () => {
     const element = await mountSignedIn(EMBED);
     const embed = await openReady(element);
     let release!: () => void;
@@ -871,14 +881,17 @@ describe("foxy-astro-payment-method: saving a card", () => {
       (resolve) => (release = () => resolve("tok")),
     );
     embed.tokenize.mockReturnValue(gate);
-    submit(form(element, "card"));
-    submit(form(element, "card"));
+    // The removal is asked for first, so it could be sent during the save.
     askRemove(element);
+    expect($(element, "remove-confirm").hidden).toBe(false);
+    submit(form(element, "card"));
+    submit(form(element, "card"));
     submit(form(element, "remove"));
     release();
     await vi.waitFor(() => expect(live(element)).toBe(L.cardSaved));
     expect(embed.tokenize).toHaveBeenCalledTimes(1);
     expect(patches).toHaveLength(1);
+    expect(patches[0].body).toEqual({ cc_token: "tok" });
   });
 
   it("sends nothing and keeps the form open when the card is not tokenized", async () => {

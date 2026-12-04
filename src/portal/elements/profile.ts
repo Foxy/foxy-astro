@@ -27,6 +27,8 @@ export class FoxyProfile extends FoxyFormElement {
   protected readonly forms = ["profile", "password"] as const;
   /** The values last read from the API, to send only what changed. */
   #saved: Saved = { first_name: "", last_name: "", email: "" };
+  /** Names the session whose customer is on screen. */
+  #key: string | null = null;
 
   protected async render(): Promise<void> {
     const signal = this.signal;
@@ -37,6 +39,13 @@ export class FoxyProfile extends FoxyFormElement {
       this.#signedOut();
       return;
     }
+    const key = await this.client.sessionKey();
+    if (signal.aborted || this.flow) return;
+    if (!key) {
+      this.#signedOut();
+      return;
+    }
+    this.#key = key;
 
     let customer: Customer;
     try {
@@ -50,8 +59,11 @@ export class FoxyProfile extends FoxyFormElement {
       this.#loadFailed(error);
       return;
     }
-    // A sign-out or another sign-in may have come while the GET was pending.
-    if (signal.aborted || this.flow || !this.client.isSignedIn()) return;
+    // A sign-out or another sign-in, here or in another tab, may have come
+    // while the GET was pending.
+    if (signal.aborted || this.flow) return;
+    if (!(await this.#sameSession(key, signal))) return;
+    if (signal.aborted || this.flow) return;
     this.#fill(customer);
     this.hidden = false;
     const content = this.field<HTMLElement>("content");
@@ -59,8 +71,23 @@ export class FoxyProfile extends FoxyFormElement {
     this.announce("");
   }
 
+  /**
+   * Whether the session is still the one named `key`. If not (another tab
+   * signed out or in as someone else), clears the element unless `signal`
+   * was aborted, and returns false.
+   */
+  async #sameSession(
+    key: string | null,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    if (key !== null && (await this.client.sessionKey()) === key) return true;
+    if (!signal.aborted) this.#signedOut();
+    return false;
+  }
+
   /** Empties every field and hides the element. */
   #signedOut(): void {
+    this.#key = null;
     this.#saved = { first_name: "", last_name: "", email: "" };
     for (const input of this.querySelectorAll<HTMLInputElement>("input")) {
       input.value = "";
@@ -155,10 +182,14 @@ export class FoxyProfile extends FoxyFormElement {
     }
     if (emailChanged) body.password_old = password;
 
+    const key = this.#key;
     return async (signal) => {
+      // Never send one customer's form as another customer's change.
+      if (!(await this.#sameSession(key, signal)) || signal.aborted) return;
       try {
         await this.client.patch("/", body);
         if (signal.aborted) return;
+        if (!(await this.#sameSession(key, signal)) || signal.aborted) return;
         let saved: Partial<Customer>;
         try {
           saved = await this.client.get<Customer>("/", { fresh: true, signal });
@@ -166,7 +197,8 @@ export class FoxyProfile extends FoxyFormElement {
           // The change is saved; show what was sent if it cannot be read back.
           saved = { ...this.#saved, ...body };
         }
-        if (signal.aborted || !this.client.isSignedIn()) return;
+        if (signal.aborted) return;
+        if (!(await this.#sameSession(key, signal)) || signal.aborted) return;
         this.#fill(saved);
         this.announce(this.labels.profileSaved);
       } catch (error) {
@@ -205,10 +237,14 @@ export class FoxyProfile extends FoxyFormElement {
       return null;
     }
 
+    const key = this.#key;
     return async (signal) => {
+      if (!(await this.#sameSession(key, signal)) || signal.aborted) return;
       try {
         await this.client.changePassword(typed.next, typed.current);
-        if (!signal.aborted) this.announce(this.labels.passwordChanged);
+        if (signal.aborted) return;
+        if (!(await this.#sameSession(key, signal)) || signal.aborted) return;
+        this.announce(this.labels.passwordChanged);
       } catch (error) {
         if (!signal.aborted) this.#fail(error, "password");
       }
