@@ -159,7 +159,7 @@ Set the store domain once, in `.env`:
 PUBLIC_FOXY_STORE_DOMAIN=shop.example.com
 ```
 
-Or pass `store="shop.example.com"` to each component. A component with neither throws at build time.
+Or pass `store="shop.example.com"` to each component. A component with neither throws when it renders: at build time on a prerendered page, at request time on an on-demand page.
 
 Import the stylesheet once, for example in your layout:
 
@@ -191,7 +191,7 @@ Store requirements:
 - They render in the light DOM. Class names start with `foxy-` and tokens start with `--foxy-`, so your CSS can reach every element.
 - Every string can be replaced with the `labels` prop. The keys are in `src/portal/labels.ts`.
 - Every component takes `store`, `storage` (`"cookie"` by default, or `"local"`), `labels`, `class` and `unstyled`.
-- The session cookies are readable by JavaScript. This is by design, as in Foxy's own portal. A cross-site scripting hole on your site would expose the session, so set a Content Security Policy.
+- The session cookies are readable by JavaScript. This is by design, as in Foxy's own portal. A cross-site scripting hole on your site would expose the session, so set a Content Security Policy. Every component calls the Customer API on your store's domain, so the policy needs `connect-src https://<your store domain>`. SignUpForm and PaymentMethod need more (see below).
 
 ### Components
 
@@ -208,6 +208,7 @@ import { SignInForm } from "@foxy.io/astro/portal";
 - Props: `redirect`, `skipPasswordReset`.
 - Wrap it in `<Show when="signed-out">`, or pass `redirect`, so a signed-in visitor does not see a form.
 - After sign-in the visitor goes to the `?redirect=` URL parameter when it is a path on your site. Any other value of that parameter is ignored. If there is no valid parameter, the `redirect` prop is used when it is an http(s) address or a path.
+- Set `redirect` to a constant. It is not checked like `?redirect=`: a value taken from the URL or user input can send visitors to another site.
 - "Forgot password?" emails a temporary password. Signing in with it asks for a new password. `skipPasswordReset` turns that step off.
 - Rate limits can come back as a generic server error. The default labels tell the visitor to wait.
 
@@ -221,9 +222,10 @@ import { SignUpForm } from "@foxy.io/astro/portal";
 <SignUpForm redirect="/account" />
 ```
 
-- Props: `redirect`.
+- Props: `redirect`. After sign-up the visitor goes to the `?redirect=` URL parameter when it is a path on your site, as in SignInForm; otherwise to `redirect`.
+- Set `redirect` to a constant. It is not checked like `?redirect=`: a value taken from the URL or user input can send visitors to another site.
 - The form is hidden unless the store's settings turn sign-up on. If the settings cannot be loaded, the component shows an error message instead of the form.
-- The form needs the store's security check to be hCaptcha. The hCaptcha script loads from `https://js.hcaptcha.com/`, and only when the form is offered. Your CSP must allow hCaptcha in `script-src`, `frame-src` and `connect-src`.
+- The form needs the store's security check to be hCaptcha. The hCaptcha script loads from `https://js.hcaptcha.com/`, and only when the form is offered. Your CSP must allow hCaptcha in `script-src`, `frame-src`, `style-src` and `connect-src`, for `https://hcaptcha.com` and `https://*.hcaptcha.com`. hCaptcha asks you not to list individual subdomains; see [hCaptcha's CSP documentation](https://docs.hcaptcha.com/) for the current list.
 - The terms checkbox is checked in the browser only. Nothing is recorded on the server. A `required` terms setting is not enforced when the store hides the terms.
 - If the account is created but the automatic sign-in fails, the form shows "account created, sign in". `foxy:signup` has already fired.
 
@@ -238,7 +240,8 @@ import { SignOutButton } from "@foxy.io/astro/portal";
 ```
 
 - Props: `redirect`. The slot replaces the button text.
-- `redirect` must be an http(s) address or a path.
+- `redirect` must be an http(s) address or a path; anything else is ignored.
+- Set `redirect` to a constant. It is not checked like `?redirect=`: a value taken from the URL or user input can send visitors to another site.
 
 #### Show
 
@@ -329,7 +332,7 @@ import { PaymentMethod } from "@foxy.io/astro/portal";
 
 ### Styling
 
-Import `@foxy.io/astro/portal/styles.css` for the default look. Every selector in it is inside `:where()`, so it adds no specificity. Your own CSS wins without `!important`.
+Import `@foxy.io/astro/portal/styles.css` for the default look. Every selector in it is inside `:where()`, so it adds no specificity, except the warning sign on errors, which is a `::before` rule (specificity of one pseudo-element). Your own CSS wins without `!important`. The one exception is the package's `[hidden]` rules, which use `display: none !important` so that an element the components hide stays hidden whatever your CSS sets.
 
 Set a token anywhere that reaches the components, such as `:root`:
 
@@ -353,32 +356,34 @@ Set a token anywhere that reaches the components, such as `:root`:
 | `--foxy-space`                  | `16px`                  | Base spacing.                        |
 | `--foxy-font`                   | `system-ui, sans-serif` | Font family.                         |
 
-The tokens are registered with `@property` (`inherits: true`) so a value on `:root` or on a wrapper reaches the components and the defaults still apply when you set nothing. The colour tokens must be colours and the radius and space tokens lengths. An invalid value is ignored and the default is used.
+The tokens are registered with `@property` (`inherits: true`) so a value on `:root` or on a wrapper reaches the components and the defaults still apply when you set nothing. Every use of a token in the stylesheet also carries the same default as a `var()` fallback, so the defaults apply in browsers without `@property` too. The colour tokens must be colours and the radius and space tokens lengths. An invalid value is ignored and the default is used.
+
+`@property` registration is document-wide. If your site uses a custom property with one of these names for something else on the same page, the registration changes how it is parsed.
 
 Class hooks:
 
-| Class                    | Element                                        |
-| ------------------------ | ---------------------------------------------- |
-| `foxy-form`              | A form.                                        |
-| `foxy-field`             | A label, its input and its error.              |
-| `foxy-label`             | A field label.                                 |
-| `foxy-input`             | An input or select.                            |
-| `foxy-button`            | A primary button (submit buttons).             |
-| `foxy-button--secondary` | Any other button.                              |
-| `foxy-error`             | An error message next to a field.              |
-| `foxy-list`              | A list of rows (orders, subscriptions, items). |
-| `foxy-list-item`         | A row of such a list.                          |
-| `foxy-heading`           | A component heading.                           |
+| Class                    | Element                                                                    |
+| ------------------------ | -------------------------------------------------------------------------- |
+| `foxy-form`              | A form.                                                                    |
+| `foxy-field`             | A label, its input and its error.                                          |
+| `foxy-label`             | A field label.                                                             |
+| `foxy-input`             | An input or select.                                                        |
+| `foxy-button`            | Every button. Without a modifier it has the primary look (submit buttons). |
+| `foxy-button--secondary` | Added to `foxy-button` for the other buttons, which get the outlined look. |
+| `foxy-error`             | An error message next to a field.                                          |
+| `foxy-list`              | A list of rows (orders, subscriptions, items).                             |
+| `foxy-list-item`         | A row of such a list.                                                      |
+| `foxy-heading`           | A component heading.                                                       |
 
 Errors have a left bar and a warning sign as well as the danger colour, so they do not rely on colour alone. The stylesheet turns off its transitions when the visitor prefers reduced motion, and keyboard focus is always outlined.
 
-The `unstyled` prop adds `data-foxy-unstyled` to the component and leaves the default look off it. The rules that keep the component working stay: hiding content before it is ready, and `[hidden]`.
+The `unstyled` prop adds `data-foxy-unstyled` to the component and leaves the default look off it. Everything inside an unstyled component stays unstyled, even when it sits inside another, styled component such as `<Show>`. The same holds the other way round: components inside an unstyled `<Show>` are unstyled too. The rules that keep the component working stay: hiding content before it is ready, and `[hidden]`.
 
 ```astro
 <SignInForm unstyled class="my-sign-in" />
 ```
 
-If you give a package class a `display` value, also keep `[hidden]` working: the stylesheet does not use `!important`.
+Your own `display` rules, such as `section { display: block }`, do not show hidden elements again: the package's `[hidden]` rules use `!important`.
 
 ### Events
 
@@ -442,7 +447,7 @@ Options:
 - `deniedUrl`: where signed-in visitors who fail a rule go. Default: `signInUrl`.
 - `rules`: a list of `{ paths, activeSubscription?, attribute? }`.
 - `cacheSeconds`: how long Customer API answers are reused per session. Default 60.
-- `base`: the site's `base`. Default: Astro's configured base.
+- `base`: the site's `base`. Default: Astro's configured base (`import.meta.env.BASE_URL`), or `/` when that is not available. You usually do not need to pass it. Pass it when your site has a `base` and the default does not reach the middleware in your setup.
 
 Rule kinds:
 
@@ -452,13 +457,14 @@ Rule kinds:
 
 Details:
 
-- It needs on-demand rendering (an adapter), and the page needs `export const prerender = false`. Prerendered pages are not protected: a rule that matches one redirects everyone to sign-in, and the middleware logs a warning.
-- Rules match page paths only, not assets, endpoints, actions or server islands. Paths are case-sensitive. A rule matches with or without the site's `base`.
+- It needs on-demand rendering (an adapter). With Astro's default static output, each protected page needs `export const prerender = false`; with `output: "server"` pages are on-demand already. Prerendered pages are not protected: a rule that matches one redirects everyone to sign-in, and the middleware logs a warning.
+- A rule covers the paths it lists. Static assets are not checked. Endpoints, actions and server islands have their own paths, so a page's rule does not cover them: add rules for their paths or check the customer inside them.
+- Paths are case-sensitive. A rule matches with or without the site's `base`.
 - Subscription rules read up to 300 subscriptions and trust the subscription's active flag. Attribute rules read the first 300 attributes.
 - Customer API answers are cached for 60 seconds by default, under a hashed copy of the session token. A customer who cancels can keep access for up to that long. Set `cacheSeconds` to change it.
-- Responses for protected pages carry `Cache-Control: private, no-store`.
+- Responses for protected pages carry `Cache-Control: private, no-store`, unless the page sets its own `Cache-Control` that does not allow shared caches (no `public`, no `s-maxage`); that one stays. On other pages, a signed-in visitor gets `private, no-store` only if the page sets no `Cache-Control`.
 - Malformed paths (dot segments, backslashes, over-long paths) get a 400.
-- If the Customer API cannot be reached, the visitor gets a 503.
+- If the Customer API cannot be reached, a visitor to a path a rule covers gets a 503. On other paths the page renders with `Astro.locals.foxy.customer` set to `null`.
 
 Check a customer inside a page or endpoint the middleware does not cover:
 
@@ -467,6 +473,7 @@ Check a customer inside a page or endpoint the middleware does not cover:
 import { getCustomer, requireCustomer } from "@foxy.io/astro/server";
 import { members } from "../members";
 
+// With static output, a page that calls requireCustomer must be on-demand.
 export const prerender = false;
 
 const blocked = await requireCustomer(Astro, members, {
@@ -494,7 +501,7 @@ declare namespace App {
 
 Not in the package yet:
 
-- A `members` option on the Astro integration, so the integration can pass Astro's `base` to the middleware and set it up for you. For now, register the middleware yourself and pass `base` if your site has one.
+- A `members` option on the Astro integration, so the integration can pass Astro's `base` to the middleware and set it up for you. For now, register the middleware yourself. The middleware reads Astro's configured `base` by default, so pass `base` only in the case described under Options.
 - A build-time warning for protected pages that are prerendered. Today the middleware logs a warning when it handles such a page.
 
 ## Status

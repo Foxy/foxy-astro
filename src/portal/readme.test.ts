@@ -29,6 +29,27 @@ const exportKey = (specifier: string) =>
     ? "."
     : "./" + specifier.slice("@foxy.io/astro/".length);
 
+/** Names an entry file exports with `export { a, b as c }` or `export function a`. */
+function exportedNames(source: string): string[] {
+  const names: string[] = [];
+  for (const [, list] of source.matchAll(/export\s+(?:type\s+)?\{([^}]*)\}/g)) {
+    for (const item of list.split(",")) {
+      const name = item
+        .trim()
+        .replace(/^type\s+/, "")
+        .split(/\s+as\s+/)
+        .pop();
+      if (name) names.push(name);
+    }
+  }
+  for (const [, name] of source.matchAll(
+    /export\s+(?:async\s+)?(?:function|const|class|interface|type)\s+(\w+)/g,
+  )) {
+    names.push(name);
+  }
+  return names;
+}
+
 describe("README examples", () => {
   it("has import examples", () => {
     expect(imports.length).toBeGreaterThan(8);
@@ -47,10 +68,9 @@ describe("README examples", () => {
         resolve(root, pkg.exports[exportKey(specifier)]),
         "utf8",
       );
+      const exported = exportedNames(entry);
       for (const name of names) {
-        expect(entry, `${name} from ${specifier}`).toMatch(
-          new RegExp(`\\b${name}\\b`),
-        );
+        expect(exported, `${name} from ${specifier}`).toContain(name);
       }
     }
   });
