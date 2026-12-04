@@ -356,7 +356,12 @@ export class FoxySignUp extends FoxyFormElement {
           captchaToken,
         });
         if (signal.aborted) return;
-        if (goToRedirect(this.getAttribute("redirect") ?? undefined)) {
+        if (
+          goToRedirect(
+            this.getAttribute("redirect") ?? undefined,
+            this.hasAttribute("allow-external-redirect"),
+          )
+        ) {
           this.#leaving = true;
           return;
         }

@@ -3,8 +3,10 @@ import { baseFor } from "../client/client";
 import { mergeLabels } from "../labels";
 
 interface Props {
-  /** Where to go after signing out. */
+  /** Where to go after signing out: a path or address on this site, unless `allowExternalRedirect`. */
   redirect?: string;
+  /** Lets `redirect` be an http(s) address on another site. */
+  allowExternalRedirect?: boolean;
   /** Store domain such as `shop.example.com`. Defaults to `PUBLIC_FOXY_STORE_DOMAIN`. */
   store?: string;
   storage?: "cookie" | "local";
@@ -16,6 +18,7 @@ interface Props {
 
 const {
   redirect,
+  allowExternalRedirect = false,
   store,
   storage,
   labels,
@@ -37,6 +40,7 @@ if (!domain) {
   storage={storage}
   labels={labels ? JSON.stringify(labels) : undefined}
   redirect={redirect}
+  allow-external-redirect={allowExternalRedirect ? "" : undefined}
   data-foxy-cloak
   data-foxy-unstyled={unstyled ? "" : undefined}
 >

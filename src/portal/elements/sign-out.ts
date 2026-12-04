@@ -1,6 +1,11 @@
 import { FoxyElement, define } from "./base";
+import { navigate, propTarget } from "./redirect";
 
-/** A sign-out button. Navigates to `redirect` afterwards when it is set. */
+/**
+ * A sign-out button. Navigates to `redirect` afterwards when it is set: a
+ * path or address on this site, or on another site with
+ * `allow-external-redirect`.
+ */
 export class FoxySignOut extends FoxyElement {
   #pending = false;
 
@@ -34,21 +39,18 @@ export class FoxySignOut extends FoxyElement {
       if (button) button.disabled = false;
     }
     const target = this.#redirectUrl();
-    if (target) location.assign(target);
+    if (target) navigate(target);
   }
 
-  /** The redirect as an absolute http(s) URL, or null. */
+  /** The redirect as an absolute http(s) URL, or null (see `propTarget`). */
   #redirectUrl(): string | null {
     const redirect = this.getAttribute("redirect");
     if (!redirect) return null;
-    try {
-      const url = new URL(redirect, location.href);
-      return url.protocol === "http:" || url.protocol === "https:"
-        ? url.href
-        : null;
-    } catch {
-      return null;
-    }
+    return propTarget(
+      redirect,
+      new URL(location.href),
+      this.hasAttribute("allow-external-redirect"),
+    );
   }
 }
 

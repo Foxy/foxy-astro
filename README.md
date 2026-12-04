@@ -205,10 +205,10 @@ import { SignInForm } from "@foxy.io/astro/portal";
 <SignInForm redirect="/account" />
 ```
 
-- Props: `redirect`, `skipPasswordReset`.
+- Props: `redirect`, `allowExternalRedirect`, `skipPasswordReset`.
 - Wrap it in `<Show when="signed-out">`, or pass `redirect`, so a signed-in visitor does not see a form.
-- After sign-in the visitor goes to the `?redirect=` URL parameter when it is a path on your site. Any other value of that parameter is ignored. If there is no valid parameter, the `redirect` prop is used when it is an http(s) address or a path.
-- Set `redirect` to a constant. It is not checked like `?redirect=`: a value taken from the URL or user input can send visitors to another site.
+- After sign-in the visitor goes to the `?redirect=` URL parameter when it is a path on your site. Any other value of that parameter is ignored, always. If there is no valid parameter, the `redirect` prop is used.
+- `redirect` must be a path on your site, such as `/account`, or an address with your site's origin. Anything else is ignored, with a console warning. `allowExternalRedirect` also accepts an http(s) address on another site; then set `redirect` to a constant, because a value taken from the URL or user input could send visitors to another site.
 - "Forgot password?" emails a temporary password. Signing in with it asks for a new password. `skipPasswordReset` turns that step off.
 - On a generic server error, the default label asks the visitor to wait a while if they have tried several times.
 
@@ -222,8 +222,8 @@ import { SignUpForm } from "@foxy.io/astro/portal";
 <SignUpForm redirect="/account" />
 ```
 
-- Props: `redirect`. After sign-up the visitor goes to the `?redirect=` URL parameter when it is a path on your site, as in SignInForm; otherwise to `redirect`.
-- Set `redirect` to a constant. It is not checked like `?redirect=`: a value taken from the URL or user input can send visitors to another site.
+- Props: `redirect`, `allowExternalRedirect`. After sign-up the visitor goes to the `?redirect=` URL parameter when it is a path on your site, as in SignInForm; otherwise to `redirect`.
+- `redirect` and `allowExternalRedirect` work as in SignInForm: a path on your site by default, another site only with the opt-in.
 - The form is offered only when the store's settings enable sign-up. If the settings cannot be loaded, the component shows an error message instead of the form.
 - The form needs the store's security check to be hCaptcha. The hCaptcha script loads from `https://js.hcaptcha.com/`, and only when the form is offered. Your CSP must allow hCaptcha in `script-src`, `frame-src`, `style-src` and `connect-src`, for `https://hcaptcha.com` and `https://*.hcaptcha.com`. hCaptcha asks you not to list individual subdomains; see [hCaptcha's CSP documentation](https://docs.hcaptcha.com/) for the current list.
 - The component checks the terms checkbox in the browser only and does not send the visitor's acceptance. When the store's settings hide the terms, the component shows no checkbox and does not require one.
@@ -239,9 +239,8 @@ import { SignOutButton } from "@foxy.io/astro/portal";
 <SignOutButton redirect="/">Log out</SignOutButton>
 ```
 
-- Props: `redirect`. The slot replaces the button text.
-- `redirect` must be an http(s) address or a path; anything else is ignored.
-- Set `redirect` to a constant. It is not checked like `?redirect=`: a value taken from the URL or user input can send visitors to another site.
+- Props: `redirect`, `allowExternalRedirect`. The slot replaces the button text.
+- `redirect` must be a path on your site, or an address with your site's origin; anything else is ignored. With `allowExternalRedirect` it may be an http(s) address on another site; then set it to a constant, not a value from the URL or user input.
 
 #### Show
 

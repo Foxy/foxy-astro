@@ -261,7 +261,14 @@ export class FoxySignIn extends FoxyFormElement {
    * none or it is the current page.
    */
   #goToTarget(): boolean {
-    if (!goToRedirect(this.getAttribute("redirect") ?? undefined)) return false;
+    if (
+      !goToRedirect(
+        this.getAttribute("redirect") ?? undefined,
+        this.hasAttribute("allow-external-redirect"),
+      )
+    ) {
+      return false;
+    }
     this.#leaving = true;
     return true;
   }

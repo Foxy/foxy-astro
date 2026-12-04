@@ -65,11 +65,26 @@ function hasRetryAfter(response: Response): boolean {
 }
 
 /**
+ * Whether `error` is an abort: the request's `signal` was aborted, or the
+ * error is an `AbortError`.
+ */
+export function isAbort(error: unknown, signal?: AbortSignal): boolean {
+  return (
+    signal?.aborted === true ||
+    (typeof error === "object" &&
+      error !== null &&
+      (error as { name?: unknown }).name === "AbortError")
+  );
+}
+
+/**
  * Builds a `PortalError` from an error response. The message is the first
- * `_embedded["fx:errors"][].message` in the body, when there is one.
+ * `_embedded["fx:errors"][].message` in the body, when there is one. An abort
+ * while the body is read (see `isAbort`) is rethrown as it is.
  */
 export async function errorFromResponse(
   response: Response,
+  signal?: AbortSignal,
 ): Promise<PortalError> {
   let message = genericMessage(response.status);
   try {
@@ -80,7 +95,8 @@ export async function errorFromResponse(
       (error) => typeof error?.message === "string" && error.message !== "",
     );
     if (first) message = first.message as string;
-  } catch {
+  } catch (error) {
+    if (isAbort(error, signal)) throw error;
     // Not JSON: keep the generic message.
   }
   return new PortalError(codeForResponse(response), message, response.status);

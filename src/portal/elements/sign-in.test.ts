@@ -289,6 +289,55 @@ describe("foxy-astro-sign-in: signing in", () => {
     expect(assign).toHaveBeenCalledTimes(1);
   });
 
+  it("refuses a redirect prop on another site by default", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const element = await mount({ redirect: "https://evil.test/account" });
+    expect(element.hasAttribute("allow-external-redirect")).toBe(false);
+    await revealed(element);
+    await signInWith(element);
+    await vi.waitFor(() => expect(live(element)).toBe(L.signedIn));
+    expect(assign).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it("goes to a redirect prop on another site with allowExternalRedirect", async () => {
+    const element = await mount({
+      redirect: "https://www.example.com/account",
+      allowExternalRedirect: true,
+    });
+    expect(element.getAttribute("allow-external-redirect")).toBe("");
+    await revealed(element);
+    await signInWith(element);
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith("https://www.example.com/account"),
+    );
+  });
+
+  it.each([["//evil.test"], ["/\\evil.test"], ["/\u0009/evil.test"]])(
+    "refuses the redirect prop %s, even with allowExternalRedirect",
+    async (redirect) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const element = await mount({ redirect, allowExternalRedirect: true });
+      await revealed(element);
+      await signInWith(element);
+      await vi.waitFor(() => expect(live(element)).toBe(L.signedIn));
+      expect(assign).not.toHaveBeenCalled();
+    },
+  );
+
+  it("never follows ?redirect= to another site, even with allowExternalRedirect", async () => {
+    setUrl(`/sign-in?redirect=${encodeURIComponent("https://evil.test/x")}`);
+    const element = await mount({
+      redirect: "/account",
+      allowExternalRedirect: true,
+    });
+    await revealed(element);
+    await signInWith(element);
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(`${ORIGIN}/account`),
+    );
+  });
+
   it("stays and says so when there is no redirect target", async () => {
     const element = await mount();
     await revealed(element);

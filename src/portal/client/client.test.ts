@@ -309,6 +309,128 @@ describe("error mapping", () => {
     expect(call(0).init.signal).toBe(controller.signal);
     expect(eventsNamed("foxy:error")).toHaveLength(0);
   });
+
+  /**
+   * A response whose body stays open until `signal` aborts, then fails with
+   * the abort reason, as a real fetch body does.
+   */
+  function hangingBody(signal: AbortSignal, status: number) {
+    const body = new ReadableStream<Uint8Array>({
+      start(stream) {
+        stream.enqueue(new TextEncoder().encode('{"partial":'));
+        signal.addEventListener("abort", () => stream.error(signal.reason));
+      },
+    });
+    return new Response(body, {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  it.each([
+    ["the body of a success", 200],
+    ["the body of an error", 500],
+    ["the body of a 403", 403],
+  ])(
+    "passes an abort during %s through without foxy:error",
+    async (_stage, status) => {
+      signedIn();
+      const controller = new AbortController();
+      fetchMock.mockImplementationOnce(async () =>
+        hangingBody(controller.signal, status),
+      );
+      const pending = client()
+        .get("/x", { signal: controller.signal })
+        .then(unexpected, reason);
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      controller.abort();
+      const error = await pending;
+      expect(error).not.toBeInstanceOf(PortalError);
+      expect(error.name).toBe("AbortError");
+      expect(eventsNamed("foxy:error")).toHaveLength(0);
+    },
+  );
+
+  it("still ends the session when an abort cuts off the body of a 401", async () => {
+    signedIn();
+    const controller = new AbortController();
+    fetchMock.mockImplementationOnce(async () =>
+      hangingBody(controller.signal, 401),
+    );
+    const pending = client()
+      .get("/x", { signal: controller.signal })
+      .then(unexpected, reason);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    controller.abort();
+    const error = await pending;
+    expect(error.name).toBe("AbortError");
+    expect(eventsNamed("foxy:error")).toHaveLength(0);
+    tick();
+    expect(readSession(document)).toBeNull();
+    expect(eventsNamed("foxy:signout")).toHaveLength(1);
+  });
+
+  it("still reports a body that fails without an abort as network", async () => {
+    signedIn();
+    fetchMock.mockImplementationOnce(
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(stream) {
+              stream.error(new TypeError("connection reset"));
+            },
+          }),
+          { status: 200 },
+        ),
+    );
+    const error = await client().get("/x").then(unexpected, reason);
+    expect(error).toMatchObject({ code: "network" });
+    expect(eventsNamed("foxy:error")).toHaveLength(1);
+  });
+});
+
+describe("redirects", () => {
+  /**
+   * fetch as a browser runs it for a response that redirects to another
+   * host: `follow` repeats the request there with the same headers,
+   * `error` rejects, `manual` returns an opaque redirect.
+   */
+  function redirectingFetch(): typeof fetch {
+    return async (input, init) => {
+      const url = new URL(String(input));
+      if (url.hostname === "elsewhere.example") return json({ stolen: true });
+      const mode = init?.redirect ?? "follow";
+      if (mode === "error") throw new TypeError("Failed to fetch");
+      if (mode === "manual") return new Response(null, { status: 0 });
+      return fetchMock("https://elsewhere.example/catch", init);
+    };
+  }
+
+  it("asks fetch to refuse redirects", async () => {
+    signedIn();
+    fetchMock.mockResolvedValueOnce(json({}));
+    await client().get("/x");
+    expect(call(0).init.redirect).toBe("error");
+  });
+
+  it.each([
+    ["get", (api: PortalClient) => api.get("/x")],
+    ["patch", (api: PortalClient) => api.patch("/", { first_name: "A" })],
+    ["signIn", (api: PortalClient) => api.signIn("a@example.com", "pw")],
+  ])(
+    "%s: a redirected response is an error and no token follows it",
+    async (_name, request) => {
+      signedIn();
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      fetchMock.mockImplementation(async () => json({ stolen: true }));
+      const api = getClient({ base, fetch: redirectingFetch() });
+      const error = await request(api).then(unexpected, reason);
+      expect(error).toBeInstanceOf(PortalError);
+      expect(error.code).toBe("network");
+      // Nothing was sent to the other host.
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("get / patch", () => {

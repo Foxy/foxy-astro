@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { redirectTarget } from "./redirect";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { propTarget, redirectTarget } from "./redirect";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const ORIGIN = "https://shop.example.com";
 const page = (query = "") => new URL(`${ORIGIN}/sign-in${query}`);
@@ -57,21 +61,75 @@ describe("redirectTarget", () => {
   });
 
   it("refuses a same-site fallback whose path starts with //", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(redirectTarget(page(), "/.//evil.test")).toBeNull();
   });
 
-  it("keeps an http(s) fallback on another site, which the page author chose", () => {
-    expect(redirectTarget(page(), "https://www.example.com/welcome")).toBe(
-      "https://www.example.com/welcome",
-    );
+  it("refuses an http(s) fallback on another site by default, and warns", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(
+      redirectTarget(page(), "https://www.example.com/welcome"),
+    ).toBeNull();
+    expect(redirectTarget(page(), "http://shop.example.com/x")).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(String(warn.mock.calls[0][0])).toContain("allowExternalRedirect");
   });
 
-  it("refuses a fallback that is not http(s)", () => {
-    expect(redirectTarget(page(), "javascript:alert(1)")).toBeNull();
-    expect(redirectTarget(page(), "data:text/html,hi")).toBeNull();
+  it("keeps an http(s) fallback on another site with allowExternal", () => {
+    expect(
+      redirectTarget(page(), "https://www.example.com/welcome", true),
+    ).toBe("https://www.example.com/welcome");
   });
+
+  it.each([
+    ["protocol-relative", "//evil.test/x"],
+    ["backslash after the scheme", "https:\\\\evil.test/x"],
+    ["backslash path", "/\\evil.test"],
+    ["leading tab", "\t//evil.test"],
+    ["tab in the scheme", "ht\ttps://evil.test"],
+    ["newline in a path", "/\n/evil.test"],
+    ["dot segment", "/.//evil.test"],
+    ["host without a scheme", "evil.test"],
+    ["relative without a slash", "account"],
+    ["script", "javascript:alert(1)"],
+    ["data", "data:text/html,hi"],
+  ])("refuses a %s fallback, also with allowExternal", (_name, value) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(redirectTarget(page(), value)).toBeNull();
+    expect(redirectTarget(page(), value, true)).toBeNull();
+  });
+
+  it.each([
+    ["absolute", "https://evil.test/x"],
+    ["protocol-relative", "//evil.test"],
+    ["backslash", "/\\evil.test"],
+  ])(
+    "never takes a %s redirect parameter, even with allowExternal",
+    (_name, value) => {
+      const url = page(`?redirect=${encodeURIComponent(value)}`);
+      expect(redirectTarget(url, "/account", true)).toBe(`${ORIGIN}/account`);
+      expect(redirectTarget(url, undefined, true)).toBeNull();
+    },
+  );
 
   it("returns null with neither a parameter nor a fallback", () => {
     expect(redirectTarget(page())).toBeNull();
+  });
+});
+
+describe("propTarget", () => {
+  const here = page();
+
+  it("takes a path or a same-origin URL by default", () => {
+    expect(propTarget("/account?x=1", here)).toBe(`${ORIGIN}/account?x=1`);
+    expect(propTarget(`${ORIGIN}/account`, here)).toBe(`${ORIGIN}/account`);
+  });
+
+  it("refuses another origin by default and takes it with allowExternal", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(propTarget("https://other.example/x", here)).toBeNull();
+    expect(propTarget("https://other.example/x", here, true)).toBe(
+      "https://other.example/x",
+    );
   });
 });

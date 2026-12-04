@@ -1,9 +1,34 @@
-// @vitest-environment happy-dom
+// @vitest-environment happy-dom-ssr
+import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import type { Window as HappyWindow } from "happy-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getClient } from "../client/client";
 import { readSession, writeSession } from "../client/cookies";
+import SignOutButton from "../components/SignOutButton.astro";
 import "./sign-out";
+
+describe("SignOutButton markup", () => {
+  async function rendered(props: Record<string, unknown>) {
+    const container = await AstroContainer.create();
+    const html = await container.renderToString(SignOutButton, {
+      props: { store: "shop.example.com", ...props },
+    });
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    return template.content.querySelector("foxy-astro-sign-out")!;
+  }
+
+  it("passes redirect, and allow-external-redirect only when asked", async () => {
+    const plain = await rendered({ redirect: "/bye" });
+    expect(plain.getAttribute("redirect")).toBe("/bye");
+    expect(plain.hasAttribute("allow-external-redirect")).toBe(false);
+    const external = await rendered({
+      redirect: "https://www.example.com/bye",
+      allowExternalRedirect: true,
+    });
+    expect(external.getAttribute("allow-external-redirect")).toBe("");
+  });
+});
 
 const NOW = new Date("2030-01-01T00:00:00.000Z");
 
@@ -141,7 +166,57 @@ describe("foxy-astro-sign-out", () => {
     );
   });
 
+  async function signOutWith(attributes: Record<string, string>) {
+    signIn();
+    const assign = vi.fn();
+    vi.spyOn(window, "location", "get").mockReturnValue({
+      href: "https://shop.example.com/account",
+      assign,
+    } as unknown as Location);
+    const element = mount(attributes);
+    const button = element.querySelector("button")!;
+    button.click();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    finish();
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return assign;
+  }
+
+  it("does not navigate to another site by default", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const assign = await signOutWith({ redirect: "https://evil.test/bye" });
+    expect(assign).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("navigates to another site with allow-external-redirect", async () => {
+    const assign = await signOutWith({
+      redirect: "https://www.example.com/bye",
+      "allow-external-redirect": "",
+    });
+    expect(assign).toHaveBeenCalledWith("https://www.example.com/bye");
+  });
+
+  it.each([
+    ["//evil.test"],
+    ["/\\evil.test"],
+    ["/\t/evil.test"],
+    ["/.//evil.test"],
+  ])(
+    "does not navigate to %s, even with allow-external-redirect",
+    async (redirect) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const assign = await signOutWith({
+        redirect,
+        "allow-external-redirect": "",
+      });
+      expect(assign).not.toHaveBeenCalled();
+    },
+  );
+
   it("does not navigate to a javascript: redirect", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     signIn();
     const assign = vi.fn();
     vi.spyOn(window, "location", "get").mockReturnValue({

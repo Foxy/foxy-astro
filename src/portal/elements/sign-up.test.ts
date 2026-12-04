@@ -266,6 +266,7 @@ describe("SignUpForm markup", () => {
     expect(element.getAttribute("base")).toBe(
       "https://shop.example.com/s/customer",
     );
+    expect(element.hasAttribute("allow-external-redirect")).toBe(false);
   });
 
   it("gives each input its autocomplete, type, required and maxlength", async () => {
@@ -512,6 +513,58 @@ describe("foxy-astro-sign-up: signing up", () => {
       expect(assign).toHaveBeenCalledWith(`${ORIGIN}/account`),
     );
     expect(assign).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a redirect prop on another site by default and shows the confirmation", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const element = await mount({ redirect: "https://evil.test/welcome" });
+    await shown(element);
+    fill(element);
+    submit(element);
+    await vi.waitFor(() => expect(live(element)).toBe(L.accountCreated));
+    expect(assign).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it("goes to a redirect prop on another site with allowExternalRedirect", async () => {
+    const element = await mount({
+      redirect: "https://www.example.com/welcome",
+      allowExternalRedirect: true,
+    });
+    expect(element.hasAttribute("allow-external-redirect")).toBe(true);
+    await shown(element);
+    fill(element);
+    submit(element);
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith("https://www.example.com/welcome"),
+    );
+  });
+
+  it.each([["//evil.test"], ["/\\evil.test"], ["/\u0009/evil.test"]])(
+    "refuses the redirect prop %s, even with allowExternalRedirect",
+    async (redirect) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const element = await mount({ redirect, allowExternalRedirect: true });
+      await shown(element);
+      fill(element);
+      submit(element);
+      await vi.waitFor(() => expect(live(element)).toBe(L.accountCreated));
+      expect(assign).not.toHaveBeenCalled();
+    },
+  );
+
+  it("never follows ?redirect= to another site, even with allowExternalRedirect", async () => {
+    setUrl(`/sign-up?redirect=${encodeURIComponent("https://evil.test/x")}`);
+    const element = await mount({
+      redirect: "/account",
+      allowExternalRedirect: true,
+    });
+    await shown(element);
+    fill(element);
+    submit(element);
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(`${ORIGIN}/account`),
+    );
   });
 
   it("without a redirect target, replaces the form with a confirmation", async () => {

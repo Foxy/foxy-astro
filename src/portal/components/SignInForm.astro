@@ -3,8 +3,13 @@ import { baseFor } from "../client/client";
 import { mergeLabels } from "../labels";
 
 interface Props {
-  /** Where to go after signing in, unless the URL has a same-site `?redirect=` path. */
+  /**
+   * Where to go after signing in, unless the URL has a same-site `?redirect=`
+   * path. A path or address on this site, unless `allowExternalRedirect`.
+   */
   redirect?: string;
+  /** Lets `redirect` be an http(s) address on another site. Never applies to `?redirect=`. */
+  allowExternalRedirect?: boolean;
   /** Do not ask for a new password after a sign-in with a temporary password. */
   skipPasswordReset?: boolean;
   /** Store domain such as `shop.example.com`. Defaults to `PUBLIC_FOXY_STORE_DOMAIN`. */
@@ -18,6 +23,7 @@ interface Props {
 
 const {
   redirect,
+  allowExternalRedirect = false,
   skipPasswordReset = false,
   store,
   storage,
@@ -44,6 +50,7 @@ const id = `foxy-sign-in-${crypto.randomUUID().slice(0, 8)}`;
   storage={storage}
   labels={labels ? JSON.stringify(labels) : undefined}
   redirect={redirect}
+  allow-external-redirect={allowExternalRedirect ? "" : undefined}
   skip-password-reset={skipPasswordReset ? "" : undefined}
   data-foxy-cloak
   data-foxy-unstyled={unstyled ? "" : undefined}

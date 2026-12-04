@@ -6,8 +6,13 @@ import { mergeLabels } from "../labels";
 // signed-in customer sees nothing, so a page need not wrap it in
 // <Show when="signed-out">, though it may.
 interface Props {
-  /** Where to go after signing up, unless the URL has a same-site `?redirect=` path. */
+  /**
+   * Where to go after signing up, unless the URL has a same-site `?redirect=`
+   * path. A path or address on this site, unless `allowExternalRedirect`.
+   */
   redirect?: string;
+  /** Lets `redirect` be an http(s) address on another site. Never applies to `?redirect=`. */
+  allowExternalRedirect?: boolean;
   /** Store domain such as `shop.example.com`. Defaults to `PUBLIC_FOXY_STORE_DOMAIN`. */
   store?: string;
   storage?: "cookie" | "local";
@@ -19,6 +24,7 @@ interface Props {
 
 const {
   redirect,
+  allowExternalRedirect = false,
   store,
   storage,
   labels,
@@ -44,6 +50,7 @@ const id = `foxy-sign-up-${crypto.randomUUID().slice(0, 8)}`;
   storage={storage}
   labels={labels ? JSON.stringify(labels) : undefined}
   redirect={redirect}
+  allow-external-redirect={allowExternalRedirect ? "" : undefined}
   data-foxy-cloak
   data-foxy-unstyled={unstyled ? "" : undefined}
   hidden

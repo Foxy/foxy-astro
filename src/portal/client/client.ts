@@ -1,5 +1,5 @@
 import { clearSession, readSession, writeSession } from "./cookies";
-import { PortalError, errorFromResponse } from "./errors";
+import { PortalError, errorFromResponse, isAbort } from "./errors";
 import type { PortalSettings, Session } from "./types";
 
 export interface ClientOptions {
@@ -160,13 +160,6 @@ const localStore: SessionStore = {
 function emit(name: string, detail?: unknown): void {
   if (!hasDocument()) return;
   document.dispatchEvent(new CustomEvent(name, { detail }));
-}
-
-function isAbort(error: unknown, signal?: AbortSignal): boolean {
-  return (
-    signal?.aborted === true ||
-    (error instanceof Error && error.name === "AbortError")
-  );
 }
 
 interface CallOptions {
@@ -420,7 +413,11 @@ class Client implements PortalClient {
     return error;
   }
 
-  /** One request. Throws `PortalError` code `network` when no response arrives. */
+  /**
+   * One request. Throws `PortalError` code `network` when no response
+   * arrives, and rethrows an abort as it is. Redirects are refused, so the
+   * session token is never sent on to another URL.
+   */
   async #send(
     method: string,
     url: string,
@@ -437,6 +434,7 @@ class Client implements PortalClient {
         body:
           options.body === undefined ? undefined : JSON.stringify(options.body),
         credentials: "omit",
+        redirect: "error",
         signal: options.signal,
       });
       this.#reachedApi = true;
@@ -470,14 +468,22 @@ class Client implements PortalClient {
         signal: options.signal,
       });
       if (!response.ok) {
-        const error = await errorFromResponse(response);
-        if (response.status === 401 && token) this.#unauthorized(token);
+        let error: PortalError;
+        try {
+          error = await errorFromResponse(response, options.signal);
+        } finally {
+          // The server refused the token: that holds even when an abort cut
+          // off the rest of its answer.
+          if (response.status === 401 && token) this.#unauthorized(token);
+        }
         throw error;
       }
-      const data = await this.#json<T>(response);
+      const data = await this.#json<T>(response, options.signal);
       if (token) this.#slide(token);
       return data;
     } catch (error) {
+      // An abort is rethrown as it is, never as a PortalError, so it is not
+      // reported: it is the caller's choice, not a failure.
       if (error instanceof PortalError) emit("foxy:error", error);
       throw error;
     } finally {
@@ -485,11 +491,13 @@ class Client implements PortalClient {
     }
   }
 
-  async #json<T>(response: Response): Promise<T> {
+  /** The response body as JSON. Rethrows an abort while it is read as it is. */
+  async #json<T>(response: Response, signal?: AbortSignal): Promise<T> {
     let text: string;
     try {
       text = await response.text();
-    } catch {
+    } catch (error) {
+      if (isAbort(error, signal)) throw error;
       throw new PortalError(
         "network",
         "The connection to the Customer API was interrupted.",
