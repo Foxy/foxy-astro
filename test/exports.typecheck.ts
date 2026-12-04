@@ -1,6 +1,6 @@
 // Type-level checks, verified by `npm run check`: each `@ts-expect-error` must have an error under it.
 import foxy from "@foxy.io/astro";
-import { AddToCartLink } from "@foxy.io/astro/cart";
+import { AddToCartForm, AddToCartLink } from "@foxy.io/astro/cart";
 import type { ComponentProps } from "astro/types";
 import config from "virtual:@foxy.io/astro/config";
 
@@ -115,3 +115,28 @@ type LinkProps = ComponentProps<typeof AddToCartLink>;
   // @ts-expect-error Session Variable values are strings, numbers or booleans.
   sessionVariables: { a: { b: 1 } },
 }) satisfies LinkProps;
+
+type FormProps = ComponentProps<typeof AddToCartForm>;
+
+({
+  name: "Mug",
+  price: 10,
+  class: "buy",
+  id: "mug-form",
+  target: "_blank",
+  customOptions: { color: "Red" },
+  sessionVariables: { referrer: "fair" },
+  coupon: "A",
+}) satisfies FormProps;
+
+// @ts-expect-error `name` is required.
+({ price: 10 }) satisfies FormProps;
+
+// @ts-expect-error the component sets `action`.
+({ name: "Mug", price: 10, action: "/x" }) satisfies FormProps;
+
+// @ts-expect-error the component sets `method`.
+({ name: "Mug", price: 10, method: "get" }) satisfies FormProps;
+
+// @ts-expect-error props are camelCase, not Foxy's names.
+({ name: "Mug", price: 10, quantity_min: 1 }) satisfies FormProps;

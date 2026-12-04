@@ -173,7 +173,7 @@ export interface CartProps {
   /**
    * Session variables, stored on the whole cart rather than on the product, such as
    * `{ referrer: "newsletter" }`. Each is sent as `h:` plus the key, such as `h:referrer`. They are
-   * never verified, so shoppers can change them: never trust them.
+   * never verified, so customers can change them: never trust them.
    */
   sessionVariables?: SessionVariables;
 }
@@ -222,19 +222,26 @@ export type Param = readonly [name: string, value: string];
 
 /**
  * Splits a component's props into the product's props, the cart's props and the attributes for
- * its element.
+ * its element. Drops the `owned` attributes, which the component sets itself: browsers keep the
+ * first of two same-named attributes, so a passed-through one would win.
  */
-export function splitProps<T extends ProductProps & CartProps>(
+export function splitProps<
+  T extends ProductProps & CartProps,
+  Owned extends string = never,
+>(
   props: T,
+  owned: readonly Owned[] = [],
 ): {
   product: ProductProps;
   cart: CartProps;
-  attributes: Omit<T, keyof ProductProps | keyof CartProps>;
+  attributes: Omit<T, keyof ProductProps | keyof CartProps | Owned>;
 } {
   const product: Record<string, unknown> = {};
   const cart: Record<string, unknown> = {};
   const attributes: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(props)) {
+    // Checked at runtime: props in `.astro` files are only type-checked by `astro check`.
+    if ((owned as readonly string[]).includes(key)) continue;
     const target = PRODUCT_PROPS.has(key)
       ? product
       : CART_PROPS.has(key)
@@ -245,7 +252,10 @@ export function splitProps<T extends ProductProps & CartProps>(
   return {
     product: product as unknown as ProductProps,
     cart: cart as CartProps,
-    attributes: attributes as Omit<T, keyof ProductProps | keyof CartProps>,
+    attributes: attributes as Omit<
+      T,
+      keyof ProductProps | keyof CartProps | Owned
+    >,
   };
 }
 
@@ -259,15 +269,24 @@ export interface ProductContext {
 
 /**
  * Turns a product's props into the parameters Foxy expects, in a fixed order. Props left out (or
- * `undefined` or `null`) produce no parameter. Throws a build error when `name` or `price` is missing.
+ * `undefined` or `null`) produce no parameter. Throws a build error when `name` is missing, or
+ * `price` is missing and not `priceInSlot`.
  */
 export function productParams(
   product: ProductProps,
   context: ProductContext,
+  {
+    priceInSlot = false,
+  }: {
+    /** Whether a form field sets the price, so that the `price` prop may be left out. */
+    priceInSlot?: boolean;
+  } = {},
 ): Param[] {
   // Checked at runtime: props in `.astro` files are only type-checked by `astro check`.
   if (isBlank(product.name)) throw missingError(product, "name", context);
-  if (isBlank(product.price)) throw missingError(product, "price", context);
+  if (isBlank(product.price) && !priceInSlot) {
+    throw missingError(product, "price", context);
+  }
   const params: Param[] = [];
   for (const [prop, parameter] of Object.entries(PRODUCT_PARAMETERS)) {
     const value = product[prop as keyof ProductProps];
@@ -527,8 +546,28 @@ function missingError(
   );
 }
 
+/**
+ * How to set the given parameter with props, for error messages: the prop's name, or the object
+ * prop and key that set it, such as `ga={{ item_brand: … }}`. Assumes a prop sets it: a name that
+ * isn't a built-in parameter or a session variable is taken for a custom option.
+ */
+export function propFor(parameter: string): string {
+  const builtIn = BUILT_IN_PARAMETERS.get(parameter);
+  if (builtIn) return builtIn;
+  if (parameter.startsWith(SESSION_VARIABLE_PREFIX)) {
+    const name = parameter.slice(SESSION_VARIABLE_PREFIX.length);
+    return `sessionVariables={{ ${objectKey(name)}: … }}`;
+  }
+  return `customOptions={{ ${objectKey(parameter)}: … }}`;
+}
+
+/** An object key as written in JavaScript: bare if it can be, quoted otherwise. */
+function objectKey(key: string): string {
+  return /^[A-Za-z_$][\w$]*$/.test(key) ? key : JSON.stringify(key);
+}
+
 /** A build error about one product, naming the component, the page and the product. */
-function productError(
+export function productError(
   product: ProductProps,
   { component, page }: ProductContext,
   problem: string,

@@ -19,7 +19,7 @@ type Props = ProductProps &
   CartProps &
   Omit<HTMLAttributes<"a">, "href" | keyof ProductProps | keyof CartProps>;
 
-const { product, cart, attributes } = splitProps(Astro.props);
+const { product, cart, attributes } = splitProps(Astro.props, ["href"]);
 const context = { component: "<AddToCartLink>", page: Astro.url.pathname };
 const href = cartUrl(config.hostedCartUrl, [
   ...productParams(product, context),

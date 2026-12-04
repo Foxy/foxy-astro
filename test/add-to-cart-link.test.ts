@@ -22,15 +22,14 @@ async function builtLinks(markup: string) {
   const site = await buildPage(markup);
   if (site.error) throw site.error;
   const html = site.files["index.html"] ?? "";
-  return [...html.matchAll(/<a\b([^>]*)>(.*?)<\/a>/gs)].map((match) => ({
-    attributes: Object.fromEntries(
-      [...match[1]!.matchAll(/([^\s=]+)(?:="([^"]*)")?/g)].map((attr) => [
-        attr[1]!,
-        decodeEntities(attr[2] ?? ""),
-      ]),
-    ),
-    content: match[2]!,
-  }));
+  return [...html.matchAll(/<a\b([^>]*)>(.*?)<\/a>/gs)].map((match) => {
+    const attributes: Record<string, string> = {};
+    for (const attr of match[1]!.matchAll(/([^\s=]+)(?:="([^"]*)")?/g)) {
+      // Browsers keep the first of two same-named attributes.
+      attributes[attr[1]!] ??= decodeEntities(attr[2] ?? "");
+    }
+    return { attributes, content: match[2]! };
+  });
 }
 
 function decodeEntities(value: string): string {

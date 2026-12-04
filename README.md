@@ -67,11 +67,46 @@ import { AddToCartLink } from "@foxy.io/astro/cart";
 
 Renders a link to your store's hosted cart, with the props as URL-encoded query parameters. The link's content is whatever you put inside it, and other attributes, such as `class` or `target`, go on the `<a>`.
 
+## Add-to-cart form
+
+```astro
+---
+import { AddToCartForm } from "@foxy.io/astro/cart";
+---
+
+<AddToCartForm name="Mug" price={12.5} code="MUG-1" class="product-form">
+  <label>
+    Size
+    <select name="size">
+      <option value="Small">Small</option>
+      <option value="Large{p+2}">Large (+2.00)</option>
+    </select>
+  </label>
+  <label>
+    Engraving
+    <input type="text" name="engraving" maxlength="20" />
+  </label>
+  <label>
+    Quantity
+    <input type="number" name="quantity" value="1" min="1" />
+  </label>
+  <button type="submit">Add to cart</button>
+</AddToCartForm>
+```
+
+Renders a form that posts to your store's hosted cart. The props become hidden fields, followed by the markup you put inside the form: the inputs customers choose from and fill in, and the submit button. Fields in your markup are sent as written: a field named after a Foxy parameter, such as `quantity`, sets it, and other names, such as `size` above, become [custom options](#custom-options). Other attributes, such as `class` or `id`, go on the `<form>`, and the [props](#props) are the same as the link's.
+
+A field can be set by a prop or by your markup, not both: `quantity={2}` together with a `quantity` input fails the build, naming the field and the product. To let customers choose, leave the prop out.
+
+## Props
+
+The form and the link take the same props.
+
 ### Product props
 
 Foxy's [product parameters](https://www.foxy.io/help/categories/product-parameters), in camelCase: `name`, `price`, `code`, `image`, `url`, `quantity`, `quantityMin`, `quantityMax`, `category`, `expires`, `weight`, `length`, `width`, `height`, `shipTo`, `subFrequency`, `subStartDate`, `subEndDate`, `discountQuantityAmount`, `discountQuantityPercentage`, `discountPriceAmount` and `discountPricePercentage`.
 
-`name` and `price` are required: leaving either out fails the build. `price` is a number, or a string with a currency code, e.g. `"10CAD"`.
+`name` and `price` are required: leaving either out fails the build. The one exception is a form with a `price` field, such as a donation form. `price` is a number, or a string with a currency code, e.g. `"10CAD"`.
 
 `ga` takes Foxy's [Google Analytics parameters](https://www.foxy.io/help/articles/google-analytics-parameters), keyed by GA4's item parameter names: `ga={{ item_id: "MUG-1", item_brand: "Acme" }}` sends `_ga_item_id` and `_ga_item_brand`. Customers don't see them.
 
