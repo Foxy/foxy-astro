@@ -1,0 +1,30 @@
+---
+import type { HTMLAttributes } from "astro/types";
+import config from "virtual:@foxy.io/astro/config";
+import {
+  cartParams,
+  cartUrl,
+  productParams,
+  splitProps,
+  type CartProps,
+  type ProductProps,
+} from "./params.ts";
+
+/**
+ * A product's props and the cart's props, plus any attributes of the `<a>` element except `href`,
+ * which the component sets. Attributes that share a name with a product or cart prop (such as
+ * `name`) are product or cart props.
+ */
+type Props = ProductProps &
+  CartProps &
+  Omit<HTMLAttributes<"a">, "href" | keyof ProductProps | keyof CartProps>;
+
+const { product, cart, attributes } = splitProps(Astro.props);
+const context = { component: "<AddToCartLink>", page: Astro.url.pathname };
+const href = cartUrl(config.hostedCartUrl, [
+  ...productParams(product, context),
+  ...cartParams(cart, product, context),
+]);
+---
+
+<a {...attributes} href={href}><slot /></a>

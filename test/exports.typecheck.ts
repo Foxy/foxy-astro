@@ -1,6 +1,7 @@
 // Type-level checks, verified by `npm run check`: each `@ts-expect-error` must have an error under it.
 import foxy from "@foxy.io/astro";
-import "@foxy.io/astro/cart";
+import { AddToCartLink } from "@foxy.io/astro/cart";
+import type { ComponentProps } from "astro/types";
 import config from "virtual:@foxy.io/astro/config";
 
 foxy({ store: "mystore.foxycart.com" });
@@ -20,3 +21,76 @@ config.hostedCartUrl satisfies string;
 
 // @ts-expect-error the config module has no field for any secret.
 void config.secret;
+
+type LinkProps = ComponentProps<typeof AddToCartLink>;
+
+({ name: "Mug", price: 10 }) satisfies LinkProps;
+({
+  name: "Mug",
+  price: "10CAD",
+  class: "buy",
+  target: "_blank",
+}) satisfies LinkProps;
+({
+  name: "Mug",
+  quantityMin: 1,
+  subStartDate: "7d",
+  shipTo: "Mom",
+}) satisfies LinkProps;
+
+// @ts-expect-error `name` is required.
+({ price: 10 }) satisfies LinkProps;
+
+// @ts-expect-error `price` is a number or a string.
+({ name: "Mug", price: true }) satisfies LinkProps;
+
+// @ts-expect-error the component sets `href`.
+({ name: "Mug", price: 10, href: "/x" }) satisfies LinkProps;
+
+// @ts-expect-error props are camelCase, not Foxy's names.
+({ name: "Mug", price: 10, quantity_min: 1 }) satisfies LinkProps;
+
+// @ts-expect-error `parent_code` is not a product prop.
+({ name: "Mug", price: 10, parentCode: "X" }) satisfies LinkProps;
+
+({
+  name: "Mug",
+  price: 10,
+  cart: "checkout",
+  empty: "reset",
+  coupon: ["A", "B"],
+}) satisfies LinkProps;
+({
+  name: "Mug",
+  price: 10,
+  templateSet: "eur",
+  utm: { utm_source: "x", utm_content: "y" },
+  _ke: "k",
+}) satisfies LinkProps;
+
+// @ts-expect-error `cart="view"` adds nothing.
+({ name: "Mug", price: 10, cart: "view" }) satisfies LinkProps;
+
+// @ts-expect-error cart props are camelCase, not Foxy's names.
+({ name: "Mug", price: 10, template_set: "eur" }) satisfies LinkProps;
+
+// @ts-expect-error `output` is for JSON requests, not a cart prop.
+({ name: "Mug", price: 10, output: "json" }) satisfies LinkProps;
+
+({
+  name: "Mug",
+  price: 10,
+  ga: { item_id: "MUG-1", item_category5: "x" },
+}) satisfies LinkProps;
+
+// @ts-expect-error `ga` keys are GA4's item parameter names.
+({ name: "Mug", price: 10, ga: { item_sku: "X" } }) satisfies LinkProps;
+
+// @ts-expect-error `ga` keys are GA4's snake_case names, not camelCase.
+({ name: "Mug", price: 10, ga: { itemId: "X" } }) satisfies LinkProps;
+
+// @ts-expect-error `utm` keys are the full standard names.
+({ name: "Mug", price: 10, utm: { source: "x" } }) satisfies LinkProps;
+
+// @ts-expect-error UTM tags go in `utm`, not flat props.
+({ name: "Mug", price: 10, utmSource: "x" }) satisfies LinkProps;
