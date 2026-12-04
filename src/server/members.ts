@@ -54,7 +54,7 @@ export interface MembersOptions {
   /**
    * Sign-in page, such as `/sign-in`. Signed-out visitors go here with
    * `?redirect=<path>`. It is never gated, in any form Astro serves it as:
-   * with or without the base (also repeated), and with `.html` or
+   * with or without the base (once, not repeated), and with `.html` or
    * `/index.html`. So if a site has both a `sign-in.html` page and a separate
    * protected `sign-in` page, both are treated as the sign-in page and
    * neither is gated.
@@ -80,8 +80,9 @@ export interface MembersOptions {
    */
   base?: string;
   /**
-   * How long Customer API answers are reused, per session. Default 60. A
-   * cancelled subscription or a sign-out elsewhere can take this long to show.
+   * How long Customer API answers are reused, per session, and how long a
+   * refused session token is remembered. Default 60. A cancelled
+   * subscription or a sign-out elsewhere can take this long to show.
    */
   cacheSeconds?: number;
   fetch?: typeof fetch;
@@ -179,7 +180,7 @@ export function foxyMembers(options: MembersOptions): MiddlewareHandler {
     if (rules.length === 0) {
       const response = await next();
       // The page may show customer data, so keep it out of shared caches.
-      return locals.customer ? withCacheControl(response, PRIVATE) : response;
+      return locals.customer ? keepPrivate(response) : response;
     }
 
     const verdict = await decideAll(token, rules, config.api, locals);
@@ -191,7 +192,9 @@ export function foxyMembers(options: MembersOptions): MiddlewareHandler {
 /**
  * The signed-in customer, or null when signed out, when the session is no
  * longer valid, or when the Customer API cannot be read. For pages the
- * middleware does not cover; shares its cache.
+ * middleware does not cover; shares its cache. When it returns a customer in
+ * a page, it marks the response `private, no-store` (see `isPrivateEnough`
+ * for the page values that stay).
  */
 export async function getCustomer(
   context: APIContext,
@@ -201,6 +204,7 @@ export async function getCustomer(
   if (context.isPrerendered) return null;
   const locals = emptyLocals();
   await loadCustomer(context, api, locals);
+  if (locals.customer) markPagePrivate(context);
   return locals.customer;
 }
 
@@ -208,9 +212,12 @@ export async function getCustomer(
  * Checks `rule` (default: signed in) for a page the middleware does not
  * cover. Returns null when the customer may see the page, after setting
  * `Astro.locals.foxy` and, in a page, marking the response `private,
- * no-store` (a Cache-Control header the page already set stays unless it
- * allows shared caching). Otherwise returns the response for the page to
- * return: a redirect to `signInUrl` or `deniedUrl`, or a 503.
+ * no-store`. A Cache-Control value the page already set stays only when it
+ * has `private`, `no-store` or `no-cache` and neither `public` nor
+ * `s-maxage`. In an endpoint there is no response to mark: the endpoint must
+ * set `Cache-Control: private, no-store` on its own response. Otherwise
+ * returns the response for the page to return: a redirect to `signInUrl` or
+ * `deniedUrl`, or a 503.
  *
  * Call it in the frontmatter of the page or endpoint, and return the
  * response it gives you. If the response is not returned, the page renders
@@ -241,7 +248,16 @@ export async function requireCustomer(
   const token = await loadCustomer(context, config.api, locals);
   const verdict = await decide(token, rule, config.api, locals);
   if (verdict !== "allow") return respond(context, config, verdict);
+  markPagePrivate(context);
+  return null;
+}
 
+/**
+ * In a page (which has `Astro.response`), sets `Cache-Control: private,
+ * no-store` unless the page's own value is private enough. An endpoint has no
+ * response object yet; it sets its own header.
+ */
+function markPagePrivate(context: APIContext): void {
   const response = (context as { response?: { headers?: unknown } }).response;
   if (
     response?.headers instanceof Headers &&
@@ -249,7 +265,6 @@ export async function requireCustomer(
   ) {
     response.headers.set("Cache-Control", PRIVATE);
   }
-  return null;
 }
 
 /**
@@ -423,11 +438,11 @@ function withoutTrailingSlash(path: string): string {
 /**
  * Every form of a sign-in or denied URL's path on this site (see
  * `pathForms`, without a trailing slash), or none when it points elsewhere.
- * A site with a base may serve `/sign-in`, `/shop/sign-in` and
- * `/shop/shop/sign-in` as the same page, so each form is also taken without
- * the base and with it added once and twice. (Astro's dev server served the
- * first two and answered 404 for the third.) Its path was checked when the
- * options were resolved, so it decodes.
+ * A site with a base serves `/sign-in` and `/shop/sign-in` as the same
+ * page, so each form is also taken without the base and with it added once.
+ * A repeated base, such as `/shop/shop/sign-in`, is not exempt: a request
+ * there that a rule covers is redirected once, to the sign-in page itself.
+ * Its path was checked when the options were resolved, so it decodes.
  */
 function sitePaths(target: string, url: URL, base: Base): string[] {
   const resolved = new URL(target, url);
@@ -440,11 +455,7 @@ function targetPaths(pathname: string, base: Base): string[] {
   for (const form of pathForms(pathname)) {
     const variants = baseVariants(form, base);
     const bare = variants[variants.length - 1];
-    const prefixes = [
-      "",
-      ...base,
-      ...base.flatMap((outer) => base.map((inner) => outer + inner)),
-    ];
+    const prefixes = ["", ...base];
     for (const path of [...variants, ...prefixes.map((p) => p + bare)]) {
       paths.add(withoutTrailingSlash(path));
     }
@@ -661,18 +672,24 @@ function signInLocation(signInUrl: string, url: URL): string {
 }
 
 /**
- * Whether a page's own Cache-Control value may stay on a protected response:
- * it must be set and must not allow shared caches (`public`, `s-maxage`).
+ * Whether a page's own Cache-Control value may stay on a response that may
+ * hold customer data: it must have `private`, `no-store` or `no-cache`, and
+ * neither `public` nor `s-maxage`. A plain `max-age` lets shared caches store
+ * the response, so it does not count. Directive names are compared whole and
+ * case-insensitively: `x-private-thing` is not `private`.
  */
 function isPrivateEnough(value: string | null): boolean {
   if (value === null) return false;
-  return !value.split(",").some((directive) => {
-    const name = directive.split("=")[0].trim().toLowerCase();
-    return name === "public" || name === "s-maxage";
-  });
+  const names = new Set(
+    value
+      .split(",")
+      .map((directive) => directive.split("=")[0].trim().toLowerCase()),
+  );
+  if (names.has("public") || names.has("s-maxage")) return false;
+  return names.has("private") || names.has("no-store") || names.has("no-cache");
 }
 
-/** A protected response must never be stored by a shared cache. */
+/** A response that may hold customer data must never be stored by a shared cache. */
 function keepPrivate(response: Response): Response {
   return isPrivateEnough(response.headers.get("Cache-Control"))
     ? response

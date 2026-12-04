@@ -961,8 +961,8 @@ describe("foxyMembers", () => {
       expect(next).toHaveBeenCalledTimes(1);
     });
 
-    it("exempts the sign-in page with, without and with a doubled base", async () => {
-      for (const path of ["/shop/sign-in", "/sign-in", "/shop/shop/sign-in"]) {
+    it("exempts the sign-in page with and without the base", async () => {
+      for (const path of ["/shop/sign-in", "/sign-in"]) {
         const { next } = await run(
           [{ paths: ["/*"] }],
           context(path),
@@ -971,16 +971,17 @@ describe("foxyMembers", () => {
         );
         expect(next, path).toHaveBeenCalledTimes(1);
       }
-      // Three bases is past what is exempt; it redirects there once.
-      const tripled = await run(
-        [{ paths: ["/*"] }],
-        context("/shop/shop/shop/sign-in"),
-        page(),
-        shop,
-      );
-      expect(tripled.response.headers.get("Location")).toBe(
-        "/shop/sign-in?redirect=%2Fshop%2Fshop%2Fshop%2Fsign-in",
-      );
+      for (const path of ["/shop/shop/sign-in", "/shop/shop/shop/sign-in"]) {
+        const { response } = await run(
+          [{ paths: ["/*"] }],
+          context(path),
+          page(),
+          shop,
+        );
+        expect(response.headers.get("Location"), path).toBe(
+          `/shop/sign-in?redirect=${encodeURIComponent(path)}`,
+        );
+      }
       const { response } = await run(
         [{ paths: ["/*"] }],
         context("/shop/other"),
@@ -990,6 +991,36 @@ describe("foxyMembers", () => {
       expect(response.headers.get("Location")).toBe(
         "/shop/sign-in?redirect=%2Fshop%2Fother",
       );
+    });
+
+    it("doubled base redirects once", async () => {
+      const rules = [{ paths: ["/*"] }];
+      const first = await run(
+        rules,
+        context("/shop/shop/sign-in"),
+        page(),
+        shop,
+      );
+      expect(first.response.status).toBe(302);
+      const location = first.response.headers.get("Location")!;
+      expect(location).toBe("/shop/sign-in?redirect=%2Fshop%2Fshop%2Fsign-in");
+      // The redirect target is the sign-in page itself, which is not gated.
+      const second = await run(rules, context(location), page(), shop);
+      expect(second.next).toHaveBeenCalledTimes(1);
+      expect(second.response.status).toBe(200);
+    });
+
+    it("gates a page at <base><base><sign-in path>", async () => {
+      for (const signInUrl of ["/shop/sign-in", "/sign-in"]) {
+        const { response, next } = await run(
+          [{ paths: ["/shop/sign-in"] }],
+          context("/shop/shop/sign-in"),
+          page(),
+          { base: "/shop", signInUrl, deniedUrl: "/shop/upgrade" },
+        );
+        expect(response.status, signInUrl).toBe(302);
+        expect(next, signInUrl).not.toHaveBeenCalled();
+      }
     });
 
     it("accepts a base with a trailing slash, as BASE_URL may have", async () => {
@@ -1044,7 +1075,7 @@ describe("foxyMembers", () => {
 
     it("exempts a sign-in page written without the base", async () => {
       const relative = { base: "/shop", signInUrl: "/sign-in" };
-      for (const path of ["/sign-in", "/shop/sign-in", "/shop/shop/sign-in"]) {
+      for (const path of ["/sign-in", "/shop/sign-in"]) {
         const { next } = await run(
           [{ paths: ["/*"] }],
           context(path),
@@ -1053,6 +1084,13 @@ describe("foxyMembers", () => {
         );
         expect(next, path).toHaveBeenCalledTimes(1);
       }
+      const doubled = await run(
+        [{ paths: ["/*"] }],
+        context("/shop/shop/sign-in"),
+        page(),
+        relative,
+      );
+      expect(doubled.next).not.toHaveBeenCalled();
       const { response, next } = await run(
         [{ paths: ["/*"] }],
         context("/shop/other"),
@@ -1305,6 +1343,74 @@ describe("foxyMembers", () => {
         expect(response.headers.get("Cache-Control")).toBe(value);
       },
     );
+
+    it.each([
+      "max-age=300",
+      "must-revalidate",
+      "x-private-thing, max-age=60",
+      "private-ish, max-age=60",
+      "PRIVATE, S-MAXAGE=5",
+      "No-Store, Public",
+    ])(
+      "replaces a page value that does not keep shared caches out: %s",
+      async (value) => {
+        const { response } = await run(
+          MEMBERS,
+          context("/members", signedIn),
+          page({ "Cache-Control": value }),
+        );
+        expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+      },
+    );
+
+    it.each(["Private, Max-Age=60", "NO-CACHE", "no-store, max-age=0"])(
+      "matches directives case-insensitively: keeps %s",
+      async (value) => {
+        const { response } = await run(
+          MEMBERS,
+          context("/members", signedIn),
+          page({ "Cache-Control": value }),
+        );
+        expect(response.headers.get("Cache-Control")).toBe(value);
+      },
+    );
+  });
+
+  describe("Cache-Control on other pages with a signed-in customer", () => {
+    it.each(["max-age=300", "public, max-age=600", "s-maxage=60"])(
+      "replaces %s",
+      async (value) => {
+        const { response } = await run(
+          MEMBERS,
+          context("/about", signedIn),
+          page({ "Cache-Control": value }),
+        );
+        expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+      },
+    );
+
+    it.each(["private, max-age=60", "no-cache"])("keeps %s", async (value) => {
+      const { response } = await run(
+        MEMBERS,
+        context("/about", signedIn),
+        page({ "Cache-Control": value }),
+      );
+      expect(response.headers.get("Cache-Control")).toBe(value);
+    });
+
+    it("sets private, no-store when the page sets nothing", async () => {
+      const { response } = await run(MEMBERS, context("/about", signedIn));
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    });
+
+    it("leaves the page's value alone when no customer was loaded", async () => {
+      const { response } = await run(
+        MEMBERS,
+        context("/about"),
+        page({ "Cache-Control": "public, max-age=600" }),
+      );
+      expect(response.headers.get("Cache-Control")).toBe("public, max-age=600");
+    });
   });
 
   describe("prerendered pages", () => {
@@ -1399,6 +1505,36 @@ describe("getCustomer", () => {
       await getCustomer(context("/a", signedIn) as unknown as APIContext, opts),
     ).toBeNull();
   });
+
+  it.each([
+    [null, "private, no-store"],
+    ["max-age=300", "private, no-store"],
+    ["public, max-age=600", "private, no-store"],
+    ["private, max-age=60", "private, max-age=60"],
+    ["no-cache", "no-cache"],
+  ])(
+    "in a page with Cache-Control %s and a customer, leaves %s",
+    async (value, expected) => {
+      const headers = new Headers();
+      if (value !== null) headers.set("Cache-Control", value);
+      const ctx = context("/a", signedIn, { response: { headers } });
+      await getCustomer(ctx as unknown as APIContext, {
+        store: STORE,
+        fetch: fetchMock,
+      });
+      expect(headers.get("Cache-Control")).toBe(expected);
+    },
+  );
+
+  it("leaves the page's Cache-Control alone without a customer", async () => {
+    const headers = new Headers({ "Cache-Control": "public, max-age=600" });
+    const ctx = context("/a", undefined, { response: { headers } });
+    await getCustomer(ctx as unknown as APIContext, {
+      store: STORE,
+      fetch: fetchMock,
+    });
+    expect(headers.get("Cache-Control")).toBe("public, max-age=600");
+  });
 });
 
 describe("requireCustomer", () => {
@@ -1429,6 +1565,16 @@ describe("requireCustomer", () => {
       response: {
         headers: new Headers({ "Cache-Control": "public, s-maxage=600" }),
       },
+    });
+    await requireCustomer(ctx as unknown as APIContext, opts());
+    expect(ctx.response?.headers.get("Cache-Control")).toBe(
+      "private, no-store",
+    );
+  });
+
+  it("replaces a plain max-age, which shared caches may store", async () => {
+    const ctx = context("/page", signedIn, {
+      response: { headers: new Headers({ "Cache-Control": "max-age=300" }) },
     });
     await requireCustomer(ctx as unknown as APIContext, opts());
     expect(ctx.response?.headers.get("Cache-Control")).toBe(

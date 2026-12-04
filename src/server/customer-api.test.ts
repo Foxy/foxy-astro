@@ -148,7 +148,7 @@ describe("fetchAs", () => {
     });
   });
 
-  it("treats a 401 as unauthorized, does not cache it, and evicts that token", async () => {
+  it("treats a 401 as unauthorized and evicts that token's answers", async () => {
     await fetchAs(TOKEN, "/attributes", options());
     await fetchAs("other-token", "/attributes", options());
     fetchMock.mockResolvedValueOnce(json({}, 401));
@@ -157,10 +157,83 @@ describe("fetchAs", () => {
     });
     expect(cacheKeysForTests()).toHaveLength(1);
 
-    await fetchAs(TOKEN, "/attributes", options());
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    // The refused token gets no cached answer for any path.
+    expect(await fetchAs(TOKEN, "/attributes", options())).toEqual({
+      status: "unauthorized",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     await fetchAs("other-token", "/attributes", options());
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  describe("a refused token", () => {
+    it("is answered from the cache for any path, without another upstream call", async () => {
+      fetchMock.mockResolvedValueOnce(json({}, 401));
+      await fetchAs("bad-token", "/", options());
+      expect(await fetchAs("bad-token", "/", options())).toEqual({
+        status: "unauthorized",
+      });
+      expect(await fetchAs("bad-token", "/attributes", options())).toEqual({
+        status: "unauthorized",
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(cacheKeysForTests()).toHaveLength(0);
+    });
+
+    it("does not affect another token", async () => {
+      fetchMock.mockResolvedValueOnce(json({}, 401));
+      await fetchAs("bad-token", "/", options());
+      expect(await fetchAs("good-token", "/", options())).toEqual({
+        status: "ok",
+        data: { id: 1 },
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not affect the same token on another store", async () => {
+      fetchMock.mockResolvedValueOnce(json({}, 401));
+      await fetchAs("bad-token", "/", options());
+      await fetchAs("bad-token", "/", {
+        ...options(),
+        store: "other.foxycart.com",
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("is asked about again once cacheSeconds have passed", async () => {
+      const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+      fetchMock.mockResolvedValueOnce(json({}, 401));
+      await fetchAs("bad-token", "/", options({ cacheSeconds: 30 }));
+      now.mockReturnValue(1_000_000 + 29_000);
+      await fetchAs("bad-token", "/", options({ cacheSeconds: 30 }));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      now.mockReturnValue(1_000_000 + 30_001);
+      expect(
+        await fetchAs("bad-token", "/", options({ cacheSeconds: 30 })),
+      ).toEqual({ status: "ok", data: { id: 1 } });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("is not remembered with cacheSeconds 0", async () => {
+      fetchMock.mockResolvedValueOnce(json({}, 401));
+      await fetchAs("bad-token", "/", options({ cacheSeconds: 0 }));
+      await fetchAs("bad-token", "/", options({ cacheSeconds: 0 }));
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("never holds more than 500 refusals, dropping the oldest", async () => {
+      fetchMock.mockImplementation(async () => json({}, 401));
+      for (let i = 0; i < 501; i++) {
+        await fetchAs(`bad-${i}`, "/", options());
+      }
+      expect(fetchMock).toHaveBeenCalledTimes(501);
+      await fetchAs("bad-500", "/", options());
+      await fetchAs("bad-1", "/", options());
+      expect(fetchMock).toHaveBeenCalledTimes(501);
+      await fetchAs("bad-0", "/", options());
+      expect(fetchMock).toHaveBeenCalledTimes(502);
+    });
   });
 
   it("does not cache a 200 that was in flight when the token was refused", async () => {
@@ -181,7 +254,9 @@ describe("fetchAs", () => {
     expect(await slow).toEqual({ status: "ok", data: { id: 1 } });
     expect(cacheKeysForTests()).toHaveLength(0);
 
-    // A request that starts after the 401 caches again.
+    // A request that starts once the refusal has expired caches again.
+    const later = Date.now() + 61_000;
+    vi.spyOn(Date, "now").mockReturnValue(later);
     await fetchAs(TOKEN, "/", options());
     expect(cacheKeysForTests()).toHaveLength(1);
     // Other tokens are not affected by the eviction.

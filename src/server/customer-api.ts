@@ -9,9 +9,11 @@ export interface CustomerApiOptions {
   /** Store domain, such as `example.foxycart.com`. */
   store: string;
   /**
-   * How long a successful answer is reused, per session token and path.
-   * Default 60. Changes made elsewhere, such as a cancelled subscription or a
-   * sign-out, can take this long to show. 0 turns caching off.
+   * How long a successful answer is reused, per session token and path, and
+   * how long a refused (401) token is answered as refused without asking
+   * again. Default 60. Changes made elsewhere, such as a cancelled
+   * subscription or a sign-out, can take this long to show. 0 turns caching
+   * off.
    */
   cacheSeconds?: number;
   fetch?: typeof fetch;
@@ -50,6 +52,14 @@ let sequence = 0;
  */
 const evictions = new Map<string, number>();
 
+/**
+ * Tokens the API refused (401), by `<sha256(token)> <base>`, with when the
+ * refusal stops being reused. A refused token does not become valid again, so
+ * a junk or revoked cookie costs one upstream call per `cacheSeconds` instead
+ * of one per request. Capped like the cache, oldest first.
+ */
+const refusals = new Map<string, number>();
+
 /** Customer API base URL for a store domain. Throws a `TypeError` for anything but a bare domain. */
 export function customerApiBase(store: string): string {
   const domain = String(store)
@@ -86,27 +96,35 @@ async function sha256Hex(text: string): Promise<string> {
     .join("");
 }
 
-function remember(key: string, entry: Entry): void {
-  cache.delete(key);
-  while (cache.size >= MAX_ENTRIES) {
-    const oldest = cache.keys().next().value;
+/** Sets `key` as the newest entry of `map`, dropping the oldest past `MAX_ENTRIES`. */
+function setNewest<V>(map: Map<string, V>, key: string, value: V): void {
+  map.delete(key);
+  while (map.size >= MAX_ENTRIES) {
+    const oldest = map.keys().next().value;
     if (oldest === undefined) break;
-    cache.delete(oldest);
+    map.delete(oldest);
   }
-  cache.set(key, entry);
+  map.set(key, value);
+}
+
+function remember(key: string, entry: Entry): void {
+  setNewest(cache, key, entry);
+}
+
+/** Whether `refusalKey` was refused within its window; drops an expired refusal. */
+function isRefused(refusalKey: string): boolean {
+  const until = refusals.get(refusalKey);
+  if (until === undefined) return false;
+  if (until > Date.now()) return true;
+  refusals.delete(refusalKey);
+  return false;
 }
 
 function forgetToken(tokenHash: string): void {
   for (const key of [...cache.keys()]) {
     if (key.startsWith(tokenHash + " ")) cache.delete(key);
   }
-  evictions.delete(tokenHash);
-  while (evictions.size >= MAX_ENTRIES) {
-    const oldest = evictions.keys().next().value;
-    if (oldest === undefined) break;
-    evictions.delete(oldest);
-  }
-  evictions.set(tokenHash, ++sequence);
+  setNewest(evictions, tokenHash, ++sequence);
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -115,9 +133,10 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 /**
  * GETs `<store>/s/customer<path>` as the customer whose session token is
- * `token`. Successful answers are cached; a 401 is not cached, drops every
- * cached answer for that token and keeps answers to requests that were
- * already in flight out of the cache. The caller gets its own copy of the data.
+ * `token`. Successful answers are cached. A 401 drops every cached answer for
+ * that token, keeps answers to requests that were already in flight out of
+ * the cache, and is itself reused for `cacheSeconds` for every path of that
+ * store. The caller gets its own copy of the data.
  */
 export async function fetchAs(
   token: string,
@@ -127,10 +146,14 @@ export async function fetchAs(
   if (!path.startsWith("/")) {
     throw new TypeError(`Customer API paths must start with "/": ${path}`);
   }
-  const url = customerApiBase(options.store) + path;
+  const base = customerApiBase(options.store);
+  const url = base + path;
   const cacheSeconds = cacheSecondsFrom(options.cacheSeconds);
   const tokenHash = await sha256Hex(token);
   const key = `${tokenHash} ${url}`;
+  const refusalKey = `${tokenHash} ${base}`;
+
+  if (isRefused(refusalKey)) return { status: "unauthorized" };
 
   const cached = cache.get(key);
   if (cached) {
@@ -164,6 +187,9 @@ export async function fetchAs(
 
   if (response.status === 401) {
     forgetToken(tokenHash);
+    if (cacheSeconds > 0) {
+      setNewest(refusals, refusalKey, Date.now() + cacheSeconds * 1000);
+    }
     await response.body?.cancel().catch(() => {});
     return { status: "unauthorized" };
   }
@@ -187,10 +213,11 @@ export async function fetchAs(
   return { status: "ok", data: structuredClone(data) };
 }
 
-/** Test helper: empties the cache and the eviction record. */
+/** Test helper: empties the cache, the eviction record and the refusals. */
 export function clearCacheForTests(): void {
   cache.clear();
   evictions.clear();
+  refusals.clear();
 }
 
 /** Test helper: the cache keys, oldest first. */

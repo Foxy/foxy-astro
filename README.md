@@ -461,8 +461,8 @@ Details:
 - A rule covers the paths it lists. Static assets are not checked. Endpoints, actions and server islands have their own paths, so a page's rule does not cover them: add rules for their paths or check the customer inside them.
 - Paths are case-sensitive. A rule matches with or without the site's `base`.
 - Subscription rules read up to 300 subscriptions and trust the subscription's active flag. Attribute rules read the first 300 attributes.
-- Customer API answers are cached for 60 seconds by default, under a hashed copy of the session token. A customer who cancels can keep access for up to that long. Set `cacheSeconds` to change it.
-- Responses for protected pages carry `Cache-Control: private, no-store`, unless the page sets its own `Cache-Control` that does not allow shared caches (no `public`, no `s-maxage`); that one stays. On other pages, a signed-in visitor gets `private, no-store` only if the page sets no `Cache-Control`.
+- Customer API answers are cached for 60 seconds by default, under a hashed copy of the session token. A customer who cancels can keep access for up to that long. A session token the Customer API refuses is remembered for as long, so a bad cookie is not checked again on every request. Set `cacheSeconds` to change it.
+- Responses for protected pages, and for any page where a signed-in customer was loaded, carry `Cache-Control: private, no-store`. A `Cache-Control` the page sets itself stays only when it has `private`, `no-store` or `no-cache` and has neither `public` nor `s-maxage`. A plain `max-age` is replaced, because shared caches may store it. `requireCustomer` and `getCustomer` apply the same rule in a page.
 - Malformed paths (dot segments, backslashes, over-long paths) get a 400.
 - If the Customer API cannot be reached, a visitor to a path a rule covers gets a 503. On other paths the page renders with `Astro.locals.foxy.customer` set to `null`.
 
@@ -486,6 +486,8 @@ const customer = await getCustomer(Astro, { store: members.store });
 ```
 
 Here `members` is a `MembersOptions` object shared with `src/middleware.ts`. If you do not return the response `requireCustomer` gives you, the page renders for everyone.
+
+In an endpoint, `requireCustomer` and `getCustomer` cannot set `Cache-Control`: an endpoint has no response object until it builds one. Set `Cache-Control: private, no-store` on the response your endpoint returns.
 
 To type `Astro.locals.foxy`, add to `src/env.d.ts`:
 
