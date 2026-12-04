@@ -222,14 +222,25 @@ describe("mountCardEmbed: config", () => {
 });
 
 describe("mountCardEmbed: messages from the page", () => {
-  it("sets the iframe height from a resize, fractional values included", async () => {
-    const { embed, device } = mounted();
-    device.send({ type: "resize", height: "123px" });
-    await vi.waitFor(() => expect(embed.iframe.style.height).toBe("123px"));
-    device.send({ type: "resize", height: "123.5px" });
-    await vi.waitFor(() => expect(embed.iframe.style.height).toBe("123.5px"));
-    embed.destroy();
-  });
+  it.each([
+    ["123px", "123px"],
+    ["123.5px", "124px"],
+    // What real browsers report.
+    ["152.796875px", "153px"],
+    ["18.333333969116211px", "19px"],
+    ["2000px", "2000px"],
+    ["0.5px", "1px"],
+  ])(
+    "sets the iframe height from a resize of %s to %s",
+    async (height, expected) => {
+      const { embed, device } = mounted();
+      device.send({ type: "resize", height: "40px" });
+      await vi.waitFor(() => expect(embed.iframe.style.height).toBe("40px"));
+      device.send({ type: "resize", height });
+      await vi.waitFor(() => expect(embed.iframe.style.height).toBe(expected));
+      embed.destroy();
+    },
+  );
 
   it.each([
     "100px; display: none",
@@ -239,6 +250,13 @@ describe("mountCardEmbed: messages from the page", () => {
     "100em",
     "0px",
     "99999px",
+    "2000.5px",
+    "123456px",
+    ".5px",
+    "1.px",
+    "1e3px",
+    "0.0px",
+    "1." + "1".repeat(21) + "px",
     "",
     100,
     null,
@@ -358,6 +376,26 @@ describe("mountCardEmbed: tokenize", () => {
     await expect(result).resolves.toBe("a");
     device.send({ type: "tokenization_response", id: request.id, token: "b" });
     await settle();
+    // The old id opens nothing: a new request stays pending until its own answer.
+    const next = embed.tokenize();
+    let settled = false;
+    void next.then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    const requests = () =>
+      device.received.filter((m) => m.type === "tokenization_request");
+    await vi.waitFor(() => expect(requests()).toHaveLength(2));
+    device.send({ type: "tokenization_response", id: request.id, token: "c" });
+    await settle();
+    expect(settled).toBe(false);
+    expect(requests()[1].id).not.toBe(request.id);
+    device.send({
+      type: "tokenization_response",
+      id: requests()[1].id,
+      token: "d",
+    });
+    await expect(next).resolves.toBe("d");
     embed.destroy();
   });
 
@@ -383,6 +421,85 @@ describe("mountCardEmbed: tokenize", () => {
     await vi.advanceTimersByTimeAsync(TOKENIZE_TIMEOUT_MS + 1);
     await rejected;
     embed.destroy();
+  });
+});
+
+describe("mountCardEmbed: readiness of each connection", () => {
+  it("reports connecting on load and ready when the page says so", async () => {
+    const states: string[] = [];
+    const embed = mountCardEmbed(container, { url: URL_ });
+    embed.onState = (state) => states.push(state);
+    const frame = load(embed);
+    expect(states).toEqual(["connecting"]);
+    const device = frame.connect();
+    device.send({ type: "ready" });
+    await embed.ready;
+    expect(states).toEqual(["connecting", "ready"]);
+    embed.destroy();
+  });
+
+  it("is not ready again after the iframe loads again, until the new ready", async () => {
+    const states: string[] = [];
+    const embed = mountCardEmbed(container, { url: URL_ });
+    embed.onState = (state) => states.push(state);
+    const frame = load(embed);
+    const first = frame.connect();
+    first.send({ type: "ready" });
+    await embed.ready;
+
+    embed.iframe.dispatchEvent(new Event("load"));
+    expect(states).toEqual(["connecting", "ready", "connecting"]);
+    await expect(embed.tokenize()).rejects.toMatchObject({ kind: "failed" });
+    const second = frame.connect();
+    second.send({ type: "ready" });
+    await vi.waitFor(() =>
+      expect(states).toEqual(["connecting", "ready", "connecting", "ready"]),
+    );
+    const result = embed.tokenize();
+    const request = await requestOf(second, "tokenization_request");
+    second.send({
+      type: "tokenization_response",
+      id: request.id,
+      token: "tok",
+    });
+    await expect(result).resolves.toBe("tok");
+    embed.destroy();
+  });
+
+  it("arms the timeout again for the new connection", async () => {
+    const states: string[] = [];
+    const embed = mountCardEmbed(container, { url: URL_ });
+    embed.onState = (state) => states.push(state);
+    const frame = load(embed);
+    frame.connect().send({ type: "ready" });
+    await embed.ready;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    // The first connection's timer is long gone; the reload starts a new one.
+    embed.iframe.dispatchEvent(new Event("load"));
+    await vi.advanceTimersByTimeAsync(READY_TIMEOUT_MS - 1);
+    expect(states).not.toContain("failed");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(states.at(-1)).toBe("failed");
+    embed.destroy();
+  });
+
+  it("reports failed when the first connection never gets ready", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const states: string[] = [];
+    const embed = mountCardEmbed(container, { url: URL_ });
+    embed.onState = (state) => states.push(state);
+    await vi.advanceTimersByTimeAsync(READY_TIMEOUT_MS);
+    expect(states).toEqual(["failed"]);
+    embed.destroy();
+  });
+
+  it("does not report anything after destroy", () => {
+    const states: string[] = [];
+    const embed = mountCardEmbed(container, { url: URL_ });
+    embed.onState = (state) => states.push(state);
+    embed.destroy();
+    embed.iframe.dispatchEvent(new Event("load"));
+    expect(states).toEqual([]);
   });
 });
 
@@ -458,6 +575,35 @@ describe("mountCardEmbed: destroy", () => {
 
 describe("mountCardEmbed: hostile or malformed messages", () => {
   it.each([
+    ["no id", { type: "tokenization_response", token: "x" }],
+    ["a null id", { type: "tokenization_response", id: null, token: "x" }],
+    ["a numeric id", { type: "tokenization_response", id: 1, token: "x" }],
+    ["an object id", { type: "tokenization_response", id: {}, token: "x" }],
+  ])(
+    "leaves a pending request waiting for a response with %s",
+    async (_n, message) => {
+      const { embed, device } = await readied();
+      const result = embed.tokenize();
+      let settled = false;
+      void result.then(
+        () => (settled = true),
+        () => (settled = true),
+      );
+      const request = await requestOf(device, "tokenization_request");
+      device.send(message);
+      await settle();
+      expect(settled).toBe(false);
+      device.send({
+        type: "tokenization_response",
+        id: request.id,
+        token: "real",
+      });
+      await expect(result).resolves.toBe("real");
+      embed.destroy();
+    },
+  );
+
+  it.each([
     ["not JSON", "{nope"],
     ["JSON null", "null"],
     ["a JSON number", "5"],
@@ -467,13 +613,6 @@ describe("mountCardEmbed: hostile or malformed messages", () => {
     ["a missing type", JSON.stringify({ token: "x" })],
     ["a non-string type", JSON.stringify({ type: 5 })],
     ["an oversized string", `{"type":"ready","pad":"${"x".repeat(40000)}"}`],
-    [
-      "a tokenization response without an id",
-      JSON.stringify({
-        type: "tokenization_response",
-        token: "x",
-      }),
-    ],
   ])("ignores %s without throwing", async (_name, raw) => {
     const { embed, device } = mounted();
     const onSubmit = vi.fn();
@@ -487,6 +626,35 @@ describe("mountCardEmbed: hostile or malformed messages", () => {
     expect(onSubmit).not.toHaveBeenCalled();
     embed.destroy();
   });
+
+  it.each([
+    "{nope",
+    "null",
+    "[1,2]",
+    JSON.stringify({ type: "evil", token: "x" }),
+    JSON.stringify({
+      type: "tokenization_response",
+      id: "x".repeat(40000),
+      token: "t",
+    }),
+  ])(
+    "leaves a pending request waiting after the junk message %#",
+    async (raw) => {
+      const { embed, device } = await readied();
+      const result = embed.tokenize();
+      let settled = false;
+      void result.then(
+        () => (settled = true),
+        () => (settled = true),
+      );
+      await requestOf(device, "tokenization_request");
+      device.send(raw);
+      await settle();
+      expect(settled).toBe(false);
+      embed.destroy();
+      await result.catch(() => {});
+    },
+  );
 
   it("ignores a message whose data is not a string", async () => {
     const { embed, frame } = mounted();

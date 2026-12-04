@@ -8,27 +8,28 @@ import { define } from "./base";
 import { FoxyFormElement, type Task } from "./form";
 import { fill, text } from "./format";
 
+/** The only origin the card form may be served from. */
+const EMBED_ORIGIN = "https://embed.foxy.io";
 /** Where the hosted card form lives when the page gives a template set. */
-const EMBED_PAGE = "https://embed.foxy.io/v1.html";
+const EMBED_PAGE = `${EMBED_ORIGIN}/v1.html`;
 
 const PATH = "/default_payment_method";
 
 /**
- * The page's style tokens and the card form settings each one fills. The form
- * runs in its own document, so it needs the resolved values, not references
- * to the page's custom properties.
+ * The package's style tokens and the card form settings each one fills. The
+ * form runs in its own document, so it needs the resolved values, not
+ * references to the page's custom properties. No font is passed on: the
+ * hosted form may load a named font from a third-party service.
  */
 const STYLE_TOKENS: ReadonlyArray<readonly [string, readonly string[]]> = [
-  ["--foxy-font-family", ["--lumo-font-family"]],
-  ["--foxy-font-size", ["--lumo-font-size-m"]],
-  ["--foxy-text-color", ["--lumo-body-text-color"]],
-  ["--foxy-muted-color", ["--lumo-secondary-text-color"]],
-  ["--foxy-background", ["--lumo-base-color"]],
+  ["--foxy-color-text", ["--lumo-body-text-color"]],
+  ["--foxy-color-muted", ["--lumo-secondary-text-color"]],
+  ["--foxy-color-surface", ["--lumo-base-color"]],
   [
-    "--foxy-primary-color",
+    "--foxy-color-primary",
     ["--lumo-primary-color", "--lumo-primary-text-color"],
   ],
-  ["--foxy-error-color", ["--lumo-error-text-color"]],
+  ["--foxy-color-danger", ["--lumo-error-text-color"]],
   ["--foxy-radius", ["--lumo-border-radius-m"]],
   ["--foxy-space", ["--lumo-space-m"]],
 ];
@@ -72,6 +73,10 @@ export class FoxyPaymentMethod extends FoxyFormElement {
   /** Whether the open card form has reported ready. */
   #ready = false;
   #warned = false;
+  /** Whether the page's `embed-url` was refused. */
+  #refused = false;
+  /** Whether the "remove" question is on screen. */
+  #confirming = false;
 
   override connectedCallback(): void {
     super.connectedCallback();
@@ -86,6 +91,11 @@ export class FoxyPaymentMethod extends FoxyFormElement {
         else if (target?.closest('[data-foxy="cancel"]')) {
           this.#closeForm();
           this.announce("");
+        } else if (target?.closest('[data-foxy="remove"]')) {
+          this.#confirm(true);
+        } else if (target?.closest('[data-foxy="remove-no"]')) {
+          this.#confirm(false);
+          this.field<HTMLElement>("remove")?.focus();
         }
       },
       { signal },
@@ -179,6 +189,7 @@ export class FoxyPaymentMethod extends FoxyFormElement {
   #show(method: PaymentMethodData | null): void {
     this.#known = method !== null;
     this.#saved = method?.save_cc === true;
+    this.#confirm(false, false);
     const card = this.field<HTMLElement>("card");
     if (card) {
       card.textContent = method && this.#saved ? this.#summary(method) : "";
@@ -189,6 +200,27 @@ export class FoxyPaymentMethod extends FoxyFormElement {
     const remove = this.querySelector<HTMLElement>('[data-foxy-form="remove"]');
     if (remove) remove.hidden = !this.#saved;
     this.#syncUpdate();
+    // A refused address is the page author's mistake; the customer is told
+    // the card form is unavailable.
+    if (method && this.#refused) this.announce(this.labels.cardFormLoadFailed);
+  }
+
+  /**
+   * Shows or hides the "remove" question. Showing it moves focus to Cancel
+   * and announces it.
+   */
+  #confirm(on: boolean, announce = true): void {
+    this.#confirming = on && this.#saved;
+    const question = this.field<HTMLElement>("remove-confirm");
+    const remove = this.field<HTMLElement>("remove");
+    if (question) question.hidden = !this.#confirming;
+    if (remove) remove.hidden = this.#confirming;
+    if (this.#confirming) {
+      this.announce(this.labels.removeConfirm);
+      this.field<HTMLElement>("remove-no")?.focus();
+    } else if (announce) {
+      this.announce("");
+    }
   }
 
   #summary(method: PaymentMethodData): string {
@@ -217,21 +249,31 @@ export class FoxyPaymentMethod extends FoxyFormElement {
     update.setAttribute("aria-expanded", String(this.#embed !== null));
   }
 
-  /** The https address of the hosted card form, or null when none is set. */
+  /**
+   * The address of the hosted card form, or null when none is set or the
+   * page's `embed-url` is refused. The address receives what the customer
+   * types, so it must be on the hosted origin, whatever its path or query.
+   */
   #address(): URL | null {
     const custom = this.getAttribute("embed-url");
+    this.#refused = false;
     if (custom) {
+      let reason: string | null;
       try {
         const url = new URL(custom);
-        if (url.protocol === "https:") return url;
+        if (url.protocol !== "https:") reason = "it is not an https address";
+        else if (url.username || url.password) {
+          reason = "it contains credentials";
+        } else if (url.origin !== EMBED_ORIGIN) {
+          reason = "it is not on the hosted card form's origin";
+        } else return url;
       } catch {
-        // Falls through to the warning.
+        reason = "it is not a valid address";
       }
+      this.#refused = true;
       if (!this.#warned) {
         this.#warned = true;
-        console.warn(
-          `<${this.localName}> ignored its "embed-url": it is not an https address.`,
-        );
+        console.warn(`<${this.localName}> refused its "embed-url": ${reason}.`);
       }
       return null;
     }
@@ -285,19 +327,18 @@ export class FoxyPaymentMethod extends FoxyFormElement {
     this.#syncSave();
     this.#syncUpdate();
     this.announce(this.labels.cardFormLoading);
-    embed.ready.then(
-      () => {
-        if (this.#embed !== embed) return;
-        this.#ready = true;
-        this.#syncSave();
-        this.announce("");
-      },
-      () => {
-        if (this.#embed !== embed) return;
+    // Readiness is per connection: a reloaded form is not ready until it says so.
+    embed.onState = (state) => {
+      if (this.#embed !== embed) return;
+      if (state === "failed") {
         this.#closeForm();
         this.announce(this.labels.cardFormLoadFailed);
-      },
-    );
+        return;
+      }
+      this.#ready = state === "ready";
+      this.#syncSave();
+      this.announce(state === "ready" ? "" : this.labels.cardFormLoading);
+    };
   }
 
   /** Removes the card form, if any. */
@@ -305,6 +346,7 @@ export class FoxyPaymentMethod extends FoxyFormElement {
     const embed = this.#embed;
     this.#embed = null;
     this.#ready = false;
+    if (embed) embed.onState = undefined;
     embed?.destroy();
     const card = this.querySelector<HTMLElement>('[data-foxy-form="card"]');
     if (card) card.hidden = true;
@@ -341,8 +383,8 @@ export class FoxyPaymentMethod extends FoxyFormElement {
         "cardNotSaved",
       );
     }
-    if (name === "remove" && this.#saved) {
-      this.announce("");
+    if (name === "remove" && this.#saved && this.#confirming) {
+      this.#confirm(false);
       return this.#task(
         async () => ({ save_cc: false }),
         "cardRemoved",

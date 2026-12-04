@@ -126,6 +126,10 @@ export const defaultLabels: Record<string, string> = {
     "Your card could not be verified. Check the details and try again.",
   cardSaved: "Your card has been saved.",
   cardRemoved: "Your card has been removed.",
+  removeConfirm:
+    "Remove your saved card? Subscriptions that use it will not be able to renew.",
+  removeConfirmYes: "Yes, remove it",
+  removeConfirmNo: "Cancel",
   cardNotSaved:
     "Your card could not be saved. Check the details and try again.",
   cardNotRemoved: "Your card could not be removed. Try again.",

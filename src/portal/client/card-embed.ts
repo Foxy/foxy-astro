@@ -31,6 +31,9 @@ export class CardEmbedError extends Error {
   }
 }
 
+/** Where the current connection to the form stands. */
+export type CardEmbedState = "connecting" | "ready" | "failed";
+
 export interface CardEmbed {
   readonly iframe: HTMLIFrameElement;
   /** Settles when the form is ready; rejects on timeout or when destroyed first. */
@@ -41,6 +44,12 @@ export interface CardEmbed {
   destroy(): void;
   /** Called when Enter is pressed inside the form. */
   onSubmit?: () => void;
+  /**
+   * Called when the form starts connecting (each time its page loads), when
+   * it reports ready, and when a connection gets no ready in time. `ready`
+   * only covers the first connection; this covers every one.
+   */
+  onState?: (state: CardEmbedState) => void;
 }
 
 /** How long the form may take to report ready. */
@@ -80,13 +89,18 @@ function parse(
   return null;
 }
 
-/** A height such as `123px` or `123.5px` within bounds, else null. */
+/**
+ * A height in pixels within bounds, rounded up to a whole pixel, else null.
+ * Browsers report heights such as `152.796875px`, so long fractions are fine.
+ */
 function heightOf(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const match = /^([0-9]{1,4}(?:\.[0-9]{1,3})?)px$/.exec(value);
+  const match = /^([0-9]{1,5}(?:\.[0-9]{1,20})?)px$/.exec(value);
   if (!match) return null;
   const pixels = Number(match[1]);
-  return pixels > 0 && pixels <= MAX_HEIGHT_PX ? `${pixels}px` : null;
+  return pixels > 0 && pixels <= MAX_HEIGHT_PX
+    ? `${Math.ceil(pixels)}px`
+    : null;
 }
 
 export function mountCardEmbed(
@@ -116,10 +130,16 @@ export function mountCardEmbed(
   });
   // The caller may never look at `ready`; that is not an unhandled rejection.
   ready.catch(() => {});
-  const readyTimer = setTimeout(
-    () => settleReady.reject(new CardEmbedError("timeout")),
-    READY_TIMEOUT_MS,
-  );
+  let readyTimer: ReturnType<typeof setTimeout>;
+  /** Waits for a ready message; each connection gets its own wait. */
+  const armTimer = () => {
+    clearTimeout(readyTimer);
+    readyTimer = setTimeout(() => {
+      settleReady.reject(new CardEmbedError("timeout"));
+      embed.onState?.("failed");
+    }, READY_TIMEOUT_MS);
+  };
+  armTimer();
 
   const send = (message: Record<string, unknown>) =>
     port?.postMessage(JSON.stringify(message));
@@ -156,6 +176,7 @@ export function mountCardEmbed(
         });
         clearTimeout(readyTimer);
         settleReady.resolve();
+        embed.onState?.("ready");
         break;
       case "resize": {
         const height = heightOf(message.height);
@@ -193,6 +214,8 @@ export function mountCardEmbed(
     failPending("failed");
     closePort();
     isReady = false;
+    armTimer();
+    embed.onState?.("connecting");
     const channel = new MessageChannel();
     channel.port1.onmessage = onMessage;
     port = channel.port1;

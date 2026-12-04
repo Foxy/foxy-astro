@@ -4,11 +4,16 @@ import { mergeLabels } from "../labels";
 
 // Shows the customer's saved card. "Update card" is offered only when the
 // page says where the hosted card form is: `templateSetId` for the form of
-// one of the store's template sets, or `embedUrl` for a full https address.
+// one of the store's template sets, or `embedUrl` for an address on the
+// hosted origin.
 interface Props {
   /** Template set whose payment methods the hosted card form should offer. */
   templateSetId?: string | number;
-  /** Full https address of the hosted card form. Wins over `templateSetId`. */
+  /**
+   * Address of the hosted card form. It must be on `https://embed.foxy.io`
+   * (any path and query, such as a demo address); anything else is refused,
+   * because the address receives what the customer types. Wins over `templateSetId`.
+   */
   embedUrl?: string;
   /** Store domain such as `shop.example.com`. Defaults to `PUBLIC_FOXY_STORE_DOMAIN`. */
   store?: string;
@@ -89,9 +94,22 @@ const l = mergeLabels(labels);
     novalidate
     hidden
   >
-    <button type="submit" class="foxy-button" data-foxy="remove">
+    <button type="button" class="foxy-button" data-foxy="remove">
       {l.removeCard}
     </button>
+    <div class="foxy-confirm" data-foxy="remove-confirm" role="group" hidden>
+      <p data-foxy="remove-confirm-text">{l.removeConfirm}</p>
+      <button
+        type="submit"
+        class="foxy-button foxy-button-primary"
+        data-foxy="remove-yes"
+      >
+        {l.removeConfirmYes}
+      </button>
+      <button type="button" class="foxy-button" data-foxy="remove-no">
+        {l.removeConfirmNo}
+      </button>
+    </div>
   </form>
 </foxy-astro-payment-method>
 

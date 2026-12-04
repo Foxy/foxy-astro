@@ -22,6 +22,8 @@ interface FakeEmbed extends CardEmbed {
   container: HTMLElement;
   options: CardEmbedOptions;
   becomeReady(): void;
+  /** The iframe's page loads again: the form is connecting once more. */
+  reconnect(): void;
   failToGetReady(kind: "timeout" | "closed"): void;
   tokenize: ReturnType<typeof vi.fn<() => Promise<string>>>;
   clear: ReturnType<typeof vi.fn<() => void>>;
@@ -145,7 +147,7 @@ async function revealed(element: Element) {
   );
 }
 
-const EMBED = { embedUrl: "https://embed.example.com/card.html?demo=1" };
+const EMBED = { embedUrl: "https://embed.foxy.io/v1.html?demo=1" };
 
 async function mountSignedIn(props: Record<string, unknown> = {}) {
   signedInSession();
@@ -220,8 +222,15 @@ beforeEach(() => {
       ready,
       container: host,
       options: options as CardEmbedOptions,
-      becomeReady: () => resolveReady(),
-      failToGetReady: (kind) => rejectReady(new CardEmbedError(kind)),
+      becomeReady: () => {
+        resolveReady();
+        fake.onState?.("ready");
+      },
+      reconnect: () => fake.onState?.("connecting"),
+      failToGetReady: (kind) => {
+        rejectReady(new CardEmbedError(kind));
+        fake.onState?.("failed");
+      },
       tokenize: vi.fn(async () => "tok_test"),
       clear: vi.fn(),
       destroy: vi.fn(() => iframe.remove()),
@@ -535,16 +544,45 @@ describe("foxy-astro-payment-method: offering the card form", () => {
   });
 
   it.each([
-    "http://embed.example.com/card.html",
+    "https://embed.example.com/card.html",
+    "https://embed.foxy.io.evil.test/v1.html",
+    "https://evil.test/embed.foxy.io",
+    "https://evil.test/?u=https://embed.foxy.io/v1.html",
+    "https://embed.foxy.io@evil.test/v1.html",
+    "https://user:secret@embed.foxy.io/v1.html?token=SECRET",
+    "https://sub.embed.foxy.io/v1.html",
+    "https://embed.foxy.io:8443/v1.html",
+    "http://embed.foxy.io/v1.html",
     "javascript:alert(1)",
-    "//embed.example.com/card.html",
+    "//embed.foxy.io/v1.html",
     "not a url",
-  ])("offers no update for the unsafe address %j", async (embedUrl) => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const element = await mountSignedIn({ embedUrl, templateSetId: 5 });
-    expect($(element, "update").hidden).toBe(true);
-    expect(warn).toHaveBeenCalled();
-    expect(embeds).toHaveLength(0);
+  ])(
+    "refuses the address %j: no iframe, a label, a warning without the address",
+    async (embedUrl) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const element = await mountSignedIn({ embedUrl, templateSetId: 5 });
+      expect($(element, "update").hidden).toBe(true);
+      expect(live(element)).toBe(L.cardFormLoadFailed);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const warning = String(warn.mock.calls[0][0]);
+      expect(warning).toContain("embed-url");
+      expect(warning).not.toMatch(/secret|SECRET|evil|token/);
+      expect(embeds).toHaveLength(0);
+      expect(element.querySelector(".fake-frame")).toBeNull();
+    },
+  );
+
+  it.each([
+    "https://embed.foxy.io/v1.html?demo=default",
+    "https://embed.foxy.io/other/path?x=1&y=2#h",
+    "https://embed.foxy.io:443/v1.html",
+    "https://EMBED.FOXY.IO/v1.html",
+  ])("accepts the address %j on the hosted origin", async (embedUrl) => {
+    const element = await mountSignedIn({ embedUrl });
+    expect($(element, "update").hidden).toBe(false);
+    expect(live(element)).toBe("");
+    await openCardForm(element);
+    expect(new URL(embeds[0].options.url).origin).toBe("https://embed.foxy.io");
   });
 
   it("offers no update when the card is unknown", async () => {
@@ -574,19 +612,57 @@ describe("foxy-astro-payment-method: the card form", () => {
     expect(element.querySelectorAll(".fake-frame")).toHaveLength(1);
   });
 
-  it("gives the form the computed values of the style tokens, never var() references", async () => {
+  it("gives the form the computed values of the package's style tokens, never var() references", async () => {
+    const element = await mountSignedIn(EMBED);
+    element.style.setProperty("--foxy-color-text", "#112233");
+    element.style.setProperty("--foxy-color-muted", "#445566");
+    element.style.setProperty("--foxy-color-surface", "#ffffff");
+    element.style.setProperty("--foxy-color-primary", "#ff0000");
+    element.style.setProperty("--foxy-color-danger", "#cc0000");
+    element.style.setProperty("--foxy-radius", "6px");
+    element.style.setProperty("--foxy-space", "12px");
+    // Unresolvable: left out.
+    element.style.setProperty("--foxy-color-border", "var(--missing)");
+    const embed = await openCardForm(element);
+    expect(embed.options.style).toEqual({
+      "--lumo-body-text-color": "#112233",
+      "--lumo-secondary-text-color": "#445566",
+      "--lumo-base-color": "#ffffff",
+      "--lumo-primary-color": "#ff0000",
+      "--lumo-primary-text-color": "#ff0000",
+      "--lumo-error-text-color": "#cc0000",
+      "--lumo-border-radius-m": "6px",
+      "--lumo-space-m": "12px",
+    });
+  });
+
+  it("ignores style tokens the package does not define", async () => {
     const element = await mountSignedIn(EMBED);
     element.style.setProperty("--foxy-text-color", "#112233");
-    element.style.setProperty("--foxy-font-family", "Georgia, serif");
-    element.style.setProperty("--foxy-primary-color", "var(--missing)");
+    element.style.setProperty("--foxy-primary-color", "#ff0000");
     const embed = await openCardForm(element);
-    const style = embed.options.style!;
-    expect(Object.values(style)).toContain("#112233");
-    expect(Object.values(style)).toContain("Georgia, serif");
-    for (const value of Object.values(style)) {
-      expect(value).not.toContain("var(");
-      expect(typeof value).toBe("string");
+    expect(embed.options.style).toEqual({});
+  });
+
+  it("never sends a font to the card form", async () => {
+    const element = await mountSignedIn(EMBED);
+    for (const name of [
+      "--foxy-font",
+      "--foxy-font-family",
+      "--foxy-font-size",
+    ]) {
+      element.style.setProperty(name, "Georgia, serif");
     }
+    element.style.setProperty("--foxy-color-text", "#112233");
+    const embed = await openCardForm(element);
+    expect(Object.keys(embed.options.style!).join(" ")).not.toMatch(/font/i);
+    expect(Object.values(embed.options.style!).join(" ")).not.toContain(
+      "Georgia",
+    );
+    // The page's own text colour still goes through.
+    expect(embed.options.style).toEqual({
+      "--lumo-body-text-color": "#112233",
+    });
   });
 
   it("keeps Save off until the form is ready", async () => {
@@ -601,6 +677,37 @@ describe("foxy-astro-payment-method: the card form", () => {
     await vi.waitFor(() =>
       expect($<HTMLButtonElement>(element, "save").disabled).toBe(false),
     );
+  });
+
+  it("keeps Save off, and sends nothing, while a reloaded form is not ready", async () => {
+    const element = await mountSignedIn(EMBED);
+    const embed = await openReady(element);
+    embed.reconnect();
+    await vi.waitFor(() =>
+      expect($<HTMLButtonElement>(element, "save").disabled).toBe(true),
+    );
+    submit(form(element, "card"));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(embed.tokenize).not.toHaveBeenCalled();
+    expect(live(element)).toBe(L.cardFormLoading);
+    embed.becomeReady();
+    await vi.waitFor(() =>
+      expect($<HTMLButtonElement>(element, "save").disabled).toBe(false),
+    );
+    expect(live(element)).toBe("");
+    submit(form(element, "card"));
+    await vi.waitFor(() => expect(patches).toHaveLength(1));
+  });
+
+  it("closes the form and says so when a reloaded form never gets ready", async () => {
+    const element = await mountSignedIn(EMBED);
+    const embed = await openReady(element);
+    embed.reconnect();
+    embed.failToGetReady("timeout");
+    await vi.waitFor(() => expect(live(element)).toBe(L.cardFormLoadFailed));
+    expect(embed.destroy).toHaveBeenCalled();
+    expect(form(element, "card").hidden).toBe(true);
+    expect($(element, "update").hidden).toBe(false);
   });
 
   it("closes the form on Cancel and lets it be opened again", async () => {
@@ -766,6 +873,7 @@ describe("foxy-astro-payment-method: saving a card", () => {
     embed.tokenize.mockReturnValue(gate);
     submit(form(element, "card"));
     submit(form(element, "card"));
+    askRemove(element);
     submit(form(element, "remove"));
     release();
     await vi.waitFor(() => expect(live(element)).toBe(L.cardSaved));
@@ -970,9 +1078,68 @@ describe("foxy-astro-payment-method: saving a card", () => {
   });
 });
 
+/** Clicks "Remove card", which asks for confirmation. */
+function askRemove(element: Element) {
+  $(element, "remove").click();
+}
+
 describe("foxy-astro-payment-method: removing the card", () => {
-  it("sends save_cc false, then shows that no card is saved", async () => {
+  it("asks first: shows the question, moves focus to Cancel, announces it and sends nothing", async () => {
     const element = await mountSignedIn(EMBED);
+    askRemove(element);
+    expect($(element, "remove-confirm").hidden).toBe(false);
+    expect($(element, "remove").hidden).toBe(true);
+    expect($(element, "remove-confirm-text").textContent?.trim()).toBe(
+      L.removeConfirm,
+    );
+    expect($(element, "remove-yes").textContent?.trim()).toBe(
+      L.removeConfirmYes,
+    );
+    expect($(element, "remove-no").textContent?.trim()).toBe(L.removeConfirmNo);
+    expect(document.activeElement).toBe($(element, "remove-no"));
+    expect(live(element)).toBe(L.removeConfirm);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(patches).toHaveLength(0);
+    expect(requests().map((r) => r.method)).toEqual(["GET"]);
+  });
+
+  it("is not a submit: nothing is sent without the confirmation", async () => {
+    const element = await mountSignedIn(EMBED);
+    submit(form(element, "remove"));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(patches).toHaveLength(0);
+  });
+
+  it("restores the normal view on Cancel, and sends nothing", async () => {
+    const element = await mountSignedIn(EMBED);
+    askRemove(element);
+    $(element, "remove-no").click();
+    expect($(element, "remove-confirm").hidden).toBe(true);
+    expect($(element, "remove").hidden).toBe(false);
+    expect(document.activeElement).toBe($(element, "remove"));
+    expect(live(element)).toBe("");
+    submit(form(element, "remove"));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(patches).toHaveLength(0);
+  });
+
+  it("restores the normal view on a re-render", async () => {
+    const element = await mountSignedIn(EMBED);
+    askRemove(element);
+    document.dispatchEvent(new Event("foxy:signin"));
+    await vi.waitFor(() => expect(gets()).toHaveLength(2));
+    await vi.waitFor(() =>
+      expect($(element, "remove-confirm").hidden).toBe(true),
+    );
+    expect($(element, "remove").hidden).toBe(false);
+    submit(form(element, "remove"));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(patches).toHaveLength(0);
+  });
+
+  it("sends save_cc false only after Confirm, then shows that no card is saved", async () => {
+    const element = await mountSignedIn(EMBED);
+    askRemove(element);
     submit(form(element, "remove"));
     await vi.waitFor(() => expect($(element, "empty").hidden).toBe(false));
     expect(patches).toEqual([
@@ -980,6 +1147,7 @@ describe("foxy-astro-payment-method: removing the card", () => {
     ]);
     expect($(element, "card").hidden).toBe(true);
     expect(form(element, "remove").hidden).toBe(true);
+    expect($(element, "remove-confirm").hidden).toBe(true);
     expect(live(element)).toBe(L.cardRemoved);
     expect(requests().map((r) => r.method)).toEqual(["GET", "PATCH", "GET"]);
   });
@@ -987,6 +1155,8 @@ describe("foxy-astro-payment-method: removing the card", () => {
   it("closes an open card form", async () => {
     const element = await mountSignedIn(EMBED);
     const embed = await openReady(element);
+    askRemove(element);
+    expect(embed.destroy).not.toHaveBeenCalled();
     submit(form(element, "remove"));
     await vi.waitFor(() => expect(live(element)).toBe(L.cardRemoved));
     expect(embed.destroy).toHaveBeenCalled();
@@ -997,18 +1167,22 @@ describe("foxy-astro-payment-method: removing the card", () => {
     method = { save_cc: false };
     const element = await mountSignedIn(EMBED);
     expect(form(element, "remove").hidden).toBe(true);
+    askRemove(element);
     submit(form(element, "remove"));
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(patches).toHaveLength(0);
   });
 
-  it("explains a refusal", async () => {
+  it("explains a refusal and shows the normal view again", async () => {
     const element = await mountSignedIn(EMBED);
     respond = (_url, init) =>
       init?.method === "PATCH" ? json({}, 400) : json(method);
+    askRemove(element);
     submit(form(element, "remove"));
     await vi.waitFor(() => expect(live(element)).toBe(L.cardNotRemoved));
     expect($(element, "card").textContent).toContain("4242");
+    expect($(element, "remove-confirm").hidden).toBe(true);
+    expect($(element, "remove").hidden).toBe(false);
     for (const button of element.querySelectorAll("button")) {
       expect(button.disabled).toBe(false);
     }
@@ -1016,6 +1190,7 @@ describe("foxy-astro-payment-method: removing the card", () => {
 
   it("clears and hides, and sends nothing, when the session changed before the request", async () => {
     const element = await mountSignedIn(EMBED);
+    askRemove(element);
     wipeCookies();
     signedInSession("other");
     submit(form(element, "remove"));
