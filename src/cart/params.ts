@@ -59,7 +59,18 @@ export interface ProductProps {
    * `_ga_item_id`, and is hidden from customers. Values are at most 255 characters.
    */
   ga?: GaItemParams;
+  /**
+   * Fixed custom options: product fields that aren't Foxy's built-in parameters, such as
+   * `{ color: "Red" }`. Each key is sent exactly as written. Values may use Foxy's product option
+   * modifiers, such as `"Yes{p+3}"`.
+   */
+  customOptions?: CustomOptions;
 }
+
+/** Fixed custom options for one product, keyed by the field name Foxy stores them under. */
+export type CustomOptions = Readonly<
+  Record<string, string | number | null | undefined>
+>;
 
 /** GA4 item parameters that Foxy accepts as `_ga_` product parameters, in the order they are output. */
 const GA_ITEM_KEYS = [
@@ -87,8 +98,8 @@ export type GaItemParams = {
 };
 
 /**
- * Each product prop except `ga` and the Foxy parameter it sets, in the order they are output. The
- * `ga` parameters follow them.
+ * Each product prop except `ga` and `customOptions`, and the Foxy parameter it sets, in the order
+ * they are output. The `ga` parameters follow them, then the custom options.
  */
 export const PRODUCT_PARAMETERS = {
   name: "name",
@@ -113,11 +124,15 @@ export const PRODUCT_PARAMETERS = {
   discountQuantityPercentage: "discount_quantity_percentage",
   discountPriceAmount: "discount_price_amount",
   discountPricePercentage: "discount_price_percentage",
-} as const satisfies Record<Exclude<keyof ProductProps, "ga">, string>;
+} as const satisfies Record<
+  Exclude<keyof ProductProps, "ga" | "customOptions">,
+  string
+>;
 
 const PRODUCT_PROPS = new Set<string>([
   ...Object.keys(PRODUCT_PARAMETERS),
   "ga",
+  "customOptions",
 ]);
 
 /** The `cart` values that still add the product. */
@@ -155,7 +170,18 @@ export interface CartProps {
   utm?: UtmParams;
   /** `_ke`: passed on to Klaviyo. */
   _ke?: string;
+  /**
+   * Session variables, stored on the whole cart rather than on the product, such as
+   * `{ referrer: "newsletter" }`. Each is sent as `h:` plus the key, such as `h:referrer`. They are
+   * never verified, so shoppers can change them: never trust them.
+   */
+  sessionVariables?: SessionVariables;
 }
+
+/** Session variables for the cart, keyed by their names without the `h:` prefix. */
+export type SessionVariables = Readonly<
+  Record<string, string | number | boolean | null | undefined>
+>;
 
 /** The UTM tags Foxy accepts, in the order they are output. */
 const UTM_KEYS = [
@@ -169,7 +195,10 @@ const UTM_KEYS = [
 /** UTM tags for the cart, keyed by their full names. */
 export type UtmParams = { [Key in (typeof UTM_KEYS)[number]]?: string };
 
-/** Each cart prop and the Foxy parameter it sets, in the order they are output. */
+/**
+ * Each cart prop except `utm` and `sessionVariables`, and the Foxy parameter it sets, in the order
+ * they are output. The UTM tags follow them, then the session variables.
+ */
 export const CART_PARAMETERS = {
   cart: "cart",
   empty: "empty",
@@ -177,9 +206,16 @@ export const CART_PARAMETERS = {
   redirect: "redirect",
   templateSet: "template_set",
   _ke: "_ke",
-} as const satisfies Record<Exclude<keyof CartProps, "utm">, string>;
+} as const satisfies Record<
+  Exclude<keyof CartProps, "utm" | "sessionVariables">,
+  string
+>;
 
-const CART_PROPS = new Set<string>([...Object.keys(CART_PARAMETERS), "utm"]);
+const CART_PROPS = new Set<string>([
+  ...Object.keys(CART_PARAMETERS),
+  "utm",
+  "sessionVariables",
+]);
 
 /** A parameter to send to the hosted cart: a Foxy parameter name and its value. */
 export type Param = readonly [name: string, value: string];
@@ -250,6 +286,108 @@ export function productParams(
       }),
     );
   }
+  params.push(...customOptionParams(product, context));
+  return params;
+}
+
+/** Foxy's built-in product and cart parameters that no prop sets. */
+const PARAMETERS_WITHOUT_PROPS = [
+  "parent_code",
+  "id",
+  "sub_token",
+  "sub_cancel",
+  "sub_modify",
+  "sub_restart",
+  "fcsid",
+  "output",
+  "callback",
+  "_",
+  "locale",
+  "fc_auth_token",
+];
+
+/**
+ * Each of Foxy's built-in product and cart parameters, which a custom option can't be named, and
+ * how to set it with props instead, if a prop sets it.
+ */
+const BUILT_IN_PARAMETERS = new Map<string, string | undefined>([
+  ...Object.entries(PRODUCT_PARAMETERS).map(
+    ([prop, parameter]) => [parameter, prop] as const,
+  ),
+  ...GA_ITEM_KEYS.map((key) => [`_ga_${key}`, `ga={{ ${key}: … }}`] as const),
+  ...Object.entries(CART_PARAMETERS).map(
+    ([prop, parameter]) => [parameter, prop] as const,
+  ),
+  ...UTM_KEYS.map((key) => [key, `utm={{ ${key}: … }}`] as const),
+  ...PARAMETERS_WITHOUT_PROPS.map((name) => [name, undefined] as const),
+]);
+
+/** The prefix Foxy gives session variables. */
+const SESSION_VARIABLE_PREFIX = "h:";
+
+/** Foxy's limits on one product's custom options. */
+const CUSTOM_OPTION_LIMITS = { count: 100, nameLength: 100, valueLength: 1024 };
+
+/**
+ * Turns a product's custom options into parameters, in the order given. Throws a build error for a
+ * built-in parameter's or a session variable's name, or for going over Foxy's limits.
+ */
+function customOptionParams(
+  product: ProductProps,
+  context: ProductContext,
+): Param[] {
+  const { count, nameLength, valueLength } = CUSTOM_OPTION_LIMITS;
+  const params: Param[] = [];
+  // Checked at runtime: props in `.astro` files are only type-checked by `astro check`.
+  for (const [key, value] of Object.entries(product.customOptions ?? {})) {
+    if (BUILT_IN_PARAMETERS.has(key)) {
+      const prop = BUILT_IN_PARAMETERS.get(key);
+      throw productError(
+        product,
+        context,
+        `has a custom option named "${key}", which is a built-in Foxy parameter.`,
+        prop
+          ? `Use \`${prop}\` instead, or rename the custom option.`
+          : "Rename the custom option.",
+      );
+    }
+    if (key.startsWith(SESSION_VARIABLE_PREFIX)) {
+      const name = key.slice(SESSION_VARIABLE_PREFIX.length);
+      throw productError(
+        product,
+        context,
+        `has a custom option named "${key}", which is a session variable.`,
+        `Use \`sessionVariables={{ ${name}: … }}\` instead, or rename the custom option.`,
+      );
+    }
+    if (key.length > nameLength) {
+      throw productError(
+        product,
+        context,
+        `has a custom option named "${key}", a name over ${nameLength} characters (${key.length}).`,
+        `Foxy accepts custom option names of up to ${nameLength} characters.`,
+      );
+    }
+    if (value === undefined || value === null) continue;
+    const text = String(value);
+    if (text.length > valueLength) {
+      throw productError(
+        product,
+        context,
+        `has a custom option named "${key}", a value over ${valueLength} characters (${text.length}).`,
+        `Foxy accepts custom option values of up to ${valueLength} characters.`,
+      );
+    }
+    params.push([key, text]);
+  }
+  if (params.length > count) {
+    throw productError(
+      product,
+      context,
+      `has ${params.length} custom options, over Foxy's limit of ${count}.`,
+      `Foxy accepts up to ${count} custom options on one product.`,
+    );
+  }
   return params;
 }
 
@@ -305,7 +443,8 @@ function keyedParams(
 /**
  * Turns the cart's props into the parameters Foxy expects, in a fixed order. Props left out (or
  * `undefined`, `null` or `empty={false}`) produce no parameter. Throws a build error for a `cart` value
- * that would not add the product. `product` is only used to name it in errors.
+ * that would not add the product, or a session variable named with its `h:` prefix. `product` is only
+ * used to name it in errors.
  */
 export function cartParams(
   cart: CartProps,
@@ -343,6 +482,21 @@ export function cartParams(
         keysHint: "Use the full UTM tag names",
       }),
     );
+  }
+  if (cart.sessionVariables != null) {
+    for (const [key, value] of Object.entries(cart.sessionVariables)) {
+      if (key.startsWith(SESSION_VARIABLE_PREFIX)) {
+        const name = key.slice(SESSION_VARIABLE_PREFIX.length);
+        throw productError(
+          product,
+          context,
+          `has a session variable named "${key}", which already has the h: prefix.`,
+          `Use \`sessionVariables={{ ${name}: … }}\`: the prefix is added for you.`,
+        );
+      }
+      if (value === undefined || value === null) continue;
+      params.push([`${SESSION_VARIABLE_PREFIX}${key}`, String(value)]);
+    }
   }
   return params;
 }

@@ -94,3 +94,24 @@ type LinkProps = ComponentProps<typeof AddToCartLink>;
 
 // @ts-expect-error UTM tags go in `utm`, not flat props.
 ({ name: "Mug", price: 10, utmSource: "x" }) satisfies LinkProps;
+
+({
+  name: "Mug",
+  price: 10,
+  customOptions: { "Gift Wrap": "Yes{p+3}", size: 12 },
+  sessionVariables: { referrer: "fair", shipto_residential: true },
+}) satisfies LinkProps;
+
+({
+  name: "Mug",
+  price: 10,
+  // @ts-expect-error Custom Option values are strings or numbers.
+  customOptions: { color: ["Red"] },
+}) satisfies LinkProps;
+
+({
+  name: "Mug",
+  price: 10,
+  // @ts-expect-error Session Variable values are strings, numbers or booleans.
+  sessionVariables: { a: { b: 1 } },
+}) satisfies LinkProps;

@@ -75,6 +75,29 @@ Foxy's [product parameters](https://www.foxy.io/help/categories/product-paramete
 
 `ga` takes Foxy's [Google Analytics parameters](https://www.foxy.io/help/articles/google-analytics-parameters), keyed by GA4's item parameter names: `ga={{ item_id: "MUG-1", item_brand: "Acme" }}` sends `_ga_item_id` and `_ga_item_brand`. Customers don't see them.
 
+### Custom options
+
+`customOptions` adds fixed product fields that aren't Foxy parameters, such as a color or a gift-wrap choice. Each key is sent exactly as written, and Foxy stores it with the product:
+
+```astro
+<AddToCartLink
+  name="Mug"
+  price={12.5}
+  customOptions={{ color: "Red", "Gift Wrap": "Yes{p+3}" }}
+>
+  Buy a red mug, gift-wrapped
+</AddToCartLink>
+```
+
+Values can use Foxy's [option modifiers](https://www.foxy.io/help/articles/modify-price-weight-code-or-category-with-option-modifiers), such as `{p+3}` to add 3 to the price.
+
+### Session variables
+
+`sessionVariables` stores [session variables](https://www.foxy.io/help/articles/pass-session-variables-through-the-cart) on the whole cart rather than on the product. Each key is sent with Foxy's `h:` prefix: `sessionVariables={{ referrer: "spring-fair" }}` sends `h:referrer=spring-fair`.
+
+> [!WARNING]
+> Session variables are never verified, even with Foxy's product verification turned on. Customers can see and change them, so never trust them: don't use them for prices, discounts, permissions or anything else that matters if a customer edits it.
+
 ### Cart props
 
 Foxy's [non-product cart parameters](https://www.foxy.io/help/articles/cart-parameters-reference), in camelCase, which apply to the whole cart: `cart`, `empty`, `coupon`, `redirect`, `templateSet` and `_ke`.

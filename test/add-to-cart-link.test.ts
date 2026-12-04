@@ -267,6 +267,148 @@ describe("<AddToCartLink>", () => {
     });
   });
 
+  describe("custom options", () => {
+    it("sends each custom option under its key as written, after the product's other parameters", async () => {
+      const href = await builtHref(`<AddToCartLink
+        customOptions={{ "Gift Wrap": "Yes{p+3}", color: "Red", size: 12 }}
+        ga={{ item_id: "MUG-1" }}
+        coupon="SAVE10"
+        price={10}
+        name="Mug"
+      >Buy</AddToCartLink>`);
+      expect([...new URL(href).searchParams]).toEqual([
+        ["name", "Mug"],
+        ["price", "10"],
+        ["_ga_item_id", "MUG-1"],
+        ["Gift Wrap", "Yes{p+3}"],
+        ["color", "Red"],
+        ["size", "12"],
+        ["coupon", "SAVE10"],
+      ]);
+    });
+
+    it.each([
+      ["price", "Use `price` instead"],
+      ["quantity", "Use `quantity` instead"],
+      ["sub_frequency", "Use `subFrequency` instead"],
+      ["_ga_item_brand", "Use `ga={{ item_brand: … }}` instead"],
+      ["parent_code", "Rename the custom option."],
+      ["coupon", "Use `coupon` instead"],
+      ["template_set", "Use `templateSet` instead"],
+      ["_ke", "Use `_ke` instead"],
+      ["utm_source", "Use `utm={{ utm_source: … }}` instead"],
+      ["output", "Rename the custom option."],
+    ])(
+      "fails the build for a custom option named %j, a built-in parameter",
+      async (key, hint) => {
+        const site = await buildPage(
+          `<AddToCartLink name="Mug" price={10} customOptions={{ color: "Red", "${key}": "X" }}>Buy</AddToCartLink>`,
+        );
+        expect(site.error).toBeInstanceOf(Error);
+        expect(site.error?.message).toContain(
+          `<AddToCartLink> on page /: product "Mug" has a custom option named "${key}", which is a built-in Foxy parameter.`,
+        );
+        expect(site.error?.hint).toContain(hint);
+      },
+    );
+
+    it("fails the build for a custom option named like a session variable", async () => {
+      const site = await buildPage(
+        `<AddToCartLink name="Mug" price={10} customOptions={{ "h:ref": "fair" }}>Buy</AddToCartLink>`,
+      );
+      expect(site.error).toBeInstanceOf(Error);
+      expect(site.error?.message).toContain(
+        '<AddToCartLink> on page /: product "Mug" has a custom option named "h:ref", which is a session variable.',
+      );
+      expect(site.error?.hint).toContain(
+        "Use `sessionVariables={{ ref: … }}` instead",
+      );
+    });
+
+    it("sends keys that only look like Foxy's, such as a product prefix or an unknown UTM tag, as written", async () => {
+      const href = await builtHref(
+        `<AddToCartLink name="Mug" price={10} customOptions={{ "2:color": "Red", utm_foo: "x" }}>Buy</AddToCartLink>`,
+      );
+      expect([...new URL(href).searchParams]).toEqual([
+        ["name", "Mug"],
+        ["price", "10"],
+        ["2:color", "Red"],
+        ["utm_foo", "x"],
+      ]);
+    });
+
+    const hundredOptions = `Object.fromEntries(Array.from({ length: 100 }, (_, i) => ["option" + i, "x"]))`;
+
+    it("accepts custom options at Foxy's limits", async () => {
+      const href = await builtHref(`<AddToCartLink
+        customOptions={{ ...${hundredOptions}, option0: undefined, ["n".repeat(100)]: "v".repeat(1024) }}
+        price={10}
+        name="Mug"
+      >Buy</AddToCartLink>`);
+      const params = [...new URL(href).searchParams];
+      expect(params).toHaveLength(2 + 100);
+      expect(params.at(-1)).toEqual(["n".repeat(100), "v".repeat(1024)]);
+    });
+
+    it.each([
+      [
+        "more than 100 custom options",
+        `{ ...${hundredOptions}, extra: "x" }`,
+        "has 101 custom options, over Foxy's limit of 100.",
+      ],
+      [
+        "a name over 100 characters",
+        `{ ["n".repeat(101)]: "x" }`,
+        `has a custom option named "${"n".repeat(101)}", a name over 100 characters (101).`,
+      ],
+      [
+        "a value over 1024 characters",
+        `{ engraving: "v".repeat(1025) }`,
+        'has a custom option named "engraving", a value over 1024 characters (1025).',
+      ],
+    ])("fails the build for %s", async (_, options, problem) => {
+      const site = await buildPage(
+        `<AddToCartLink name="Mug" price={10} customOptions={${options}}>Buy</AddToCartLink>`,
+      );
+      expect(site.error).toBeInstanceOf(Error);
+      expect(site.error?.message).toContain(
+        `<AddToCartLink> on page /: product "Mug" ${problem}`,
+      );
+    });
+  });
+
+  describe("session variables", () => {
+    it("fails the build for a key that already has the h: prefix", async () => {
+      const site = await buildPage(
+        `<AddToCartLink name="Mug" price={10} sessionVariables={{ "h:ref": "fair" }}>Buy</AddToCartLink>`,
+      );
+      expect(site.error).toBeInstanceOf(Error);
+      expect(site.error?.message).toContain(
+        '<AddToCartLink> on page /: product "Mug" has a session variable named "h:ref", which already has the h: prefix.',
+      );
+      expect(site.error?.hint).toContain("Use `sessionVariables={{ ref: … }}`");
+    });
+
+    it("sends each session variable with an h: prefix, after the cart parameters", async () => {
+      const href = await builtHref(`<AddToCartLink
+        sessionVariables={{ referrer: "Spring Fair", shipto_residential: true, visits: 3, unused: undefined }}
+        utm={{ utm_source: "newsletter" }}
+        customOptions={{ color: "Red" }}
+        price={10}
+        name="Mug"
+      >Buy</AddToCartLink>`);
+      expect([...new URL(href).searchParams]).toEqual([
+        ["name", "Mug"],
+        ["price", "10"],
+        ["color", "Red"],
+        ["utm_source", "newsletter"],
+        ["h:referrer", "Spring Fair"],
+        ["h:shipto_residential", "true"],
+        ["h:visits", "3"],
+      ]);
+    });
+  });
+
   describe("cart parameters", () => {
     it("maps every cart prop to its Foxy parameter, after the product's fields", async () => {
       const href = await builtHref(`<AddToCartLink
@@ -294,12 +436,12 @@ describe("<AddToCartLink>", () => {
         ["coupon", "SAVE10"],
         ["redirect", "thanks.html"],
         ["template_set", "eur"],
+        ["_ke", "KE"],
         ["utm_source", "newsletter"],
         ["utm_medium", "email"],
         ["utm_campaign", "winter"],
         ["utm_term", "mugs"],
         ["utm_content", "hero"],
-        ["_ke", "KE"],
       ]);
     });
 
