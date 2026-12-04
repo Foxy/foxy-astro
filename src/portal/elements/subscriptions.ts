@@ -1,4 +1,4 @@
-import { PortalError } from "../client/errors";
+import { PortalError, serverMessage } from "../client/errors";
 import {
   allowedFrequencies,
   dateBounds,
@@ -10,6 +10,7 @@ import { define } from "./base";
 import { FoxyFormElement, type Task } from "./form";
 import {
   count,
+  fill,
   formatDate,
   formatTotal,
   setLink,
@@ -90,13 +91,6 @@ interface Loaded {
   list: Subscription[];
   /** True when more subscriptions exist than were loaded. */
   truncated: boolean;
-}
-
-/** Replaces `{name}` in `template` with the matching value. */
-function fill(template: string, values: Record<string, string>): string {
-  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
-    key in values ? values[key] : match,
-  );
 }
 
 function idOf(subscription: Subscription): string | null {
@@ -620,12 +614,7 @@ export class FoxySubscriptions extends FoxyFormElement {
   /** Shows why a change was refused: the server's own words for a 400. */
   #fail(error: unknown): void {
     if (error instanceof PortalError && error.status === 400) {
-      const generic = `Request failed with HTTP ${error.status}.`;
-      this.announce(
-        error.message && error.message !== generic
-          ? error.message
-          : this.labels.subscriptionNotSaved,
-      );
+      this.announce(serverMessage(error) ?? this.labels.subscriptionNotSaved);
       return;
     }
     this.announce(this.messageFor(error));

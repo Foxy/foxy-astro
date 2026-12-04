@@ -11,6 +11,13 @@ export function text(value: unknown): string {
   return value === null || value === undefined ? "" : String(value);
 }
 
+/** Replaces `{name}` in `template` with the matching value. */
+export function fill(template: string, values: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? values[key] : match,
+  );
+}
+
 /** The URL when it is a web address, otherwise null. */
 export function webUrl(value: unknown): string | null {
   if (typeof value !== "string") return null;

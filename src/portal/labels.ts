@@ -107,6 +107,29 @@ export const defaultLabels: Record<string, string> = {
   frequencyYears: "Every {count} years",
   frequencyTwiceMonth: "Twice a month",
 
+  // Payment method
+  paymentMethodTitle: "Payment method",
+  noCard: "You have no saved card.",
+  cardSummary: "{type} ending {last4}, expires {expiry}",
+  cardSummaryNoExpiry: "{type} ending {last4}",
+  cardUnknownType: "Card",
+  paymentLoadFailed: "Your payment method could not be loaded. Try again.",
+  updateCard: "Update card",
+  removeCard: "Remove card",
+  saveCard: "Save card",
+  cancelCard: "Cancel",
+  cardFormTitle: "Card details",
+  cardFormLoading: "Loading the card form…",
+  cardFormLoadFailed:
+    "The card form could not be loaded. Check your connection and try again.",
+  cardNotAccepted:
+    "Your card could not be verified. Check the details and try again.",
+  cardSaved: "Your card has been saved.",
+  cardRemoved: "Your card has been removed.",
+  cardNotSaved:
+    "Your card could not be saved. Check the details and try again.",
+  cardNotRemoved: "Your card could not be removed. Try again.",
+
   // Field rules
   nameTooLong: "Use at most 50 characters.",
   emailTooLong: "Use at most 100 characters.",

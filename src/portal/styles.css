@@ -7,7 +7,8 @@ foxy-astro-sign-in,
 foxy-astro-sign-up,
 foxy-astro-profile,
 foxy-astro-orders,
-foxy-astro-subscriptions {
+foxy-astro-subscriptions,
+foxy-astro-payment-method {
   display: block;
 }
 
@@ -17,7 +18,8 @@ foxy-astro-sign-in[data-foxy-cloak],
 foxy-astro-sign-up[data-foxy-cloak],
 foxy-astro-profile[data-foxy-cloak],
 foxy-astro-orders[data-foxy-cloak],
-foxy-astro-subscriptions[data-foxy-cloak] {
+foxy-astro-subscriptions[data-foxy-cloak],
+foxy-astro-payment-method[data-foxy-cloak] {
   visibility: hidden;
 }
 
@@ -26,7 +28,8 @@ foxy-astro-show[hidden],
 foxy-astro-sign-up[hidden],
 foxy-astro-profile[hidden],
 foxy-astro-orders[hidden],
-foxy-astro-subscriptions[hidden] {
+foxy-astro-subscriptions[hidden],
+foxy-astro-payment-method[hidden] {
   display: none !important;
 }
 
@@ -35,6 +38,13 @@ foxy-astro-sign-in [hidden],
 foxy-astro-sign-up [hidden],
 foxy-astro-profile [hidden],
 foxy-astro-orders [hidden],
-foxy-astro-subscriptions [hidden] {
+foxy-astro-subscriptions [hidden],
+foxy-astro-payment-method [hidden] {
   display: none !important;
+}
+
+.foxy-card-frame {
+  display: block;
+  width: 100%;
+  border: 0;
 }

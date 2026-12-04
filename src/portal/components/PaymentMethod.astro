@@ -1,0 +1,100 @@
+---
+import { baseFor } from "../client/client";
+import { mergeLabels } from "../labels";
+
+// Shows the customer's saved card. "Update card" is offered only when the
+// page says where the hosted card form is: `templateSetId` for the form of
+// one of the store's template sets, or `embedUrl` for a full https address.
+interface Props {
+  /** Template set whose payment methods the hosted card form should offer. */
+  templateSetId?: string | number;
+  /** Full https address of the hosted card form. Wins over `templateSetId`. */
+  embedUrl?: string;
+  /** Store domain such as `shop.example.com`. Defaults to `PUBLIC_FOXY_STORE_DOMAIN`. */
+  store?: string;
+  storage?: "cookie" | "local";
+  labels?: Record<string, string>;
+  class?: string;
+}
+
+const {
+  templateSetId,
+  embedUrl,
+  store,
+  storage,
+  labels,
+  class: className,
+} = Astro.props;
+
+const domain = store ?? import.meta.env.PUBLIC_FOXY_STORE_DOMAIN;
+if (!domain) {
+  throw new Error(
+    '<PaymentMethod> needs a store domain: pass the "store" prop or set PUBLIC_FOXY_STORE_DOMAIN.',
+  );
+}
+
+const l = mergeLabels(labels);
+---
+
+<foxy-astro-payment-method
+  class:list={["foxy-payment-method", className]}
+  base={baseFor(domain)}
+  storage={storage}
+  labels={labels ? JSON.stringify(labels) : undefined}
+  template-set-id={
+    templateSetId === undefined ? undefined : String(templateSetId)
+  }
+  embed-url={embedUrl}
+  data-foxy-cloak
+  hidden
+>
+  <h2 class="foxy-title">{l.paymentMethodTitle}</h2>
+  <p class="foxy-message" data-foxy-live role="status" aria-live="polite"></p>
+  <p class="foxy-card" data-foxy="card" hidden></p>
+  <p class="foxy-empty" data-foxy="empty" hidden>
+    {l.noCard}
+  </p>
+
+  <p class="foxy-actions">
+    <button
+      type="button"
+      class="foxy-button"
+      data-foxy="update"
+      aria-expanded="false"
+      hidden
+    >
+      {l.updateCard}
+    </button>
+  </p>
+
+  {/* The hosted card form is placed in the container. Card details are typed into it, never into the page. */}
+  <form class="foxy-form" data-foxy-form="card" method="post" novalidate hidden>
+    <div class="foxy-card-embed" data-foxy="embed"></div>
+    <button
+      type="submit"
+      class="foxy-button foxy-button-primary"
+      data-foxy="save"
+    >
+      {l.saveCard}
+    </button>
+    <button type="button" class="foxy-button" data-foxy="cancel">
+      {l.cancelCard}
+    </button>
+  </form>
+
+  <form
+    class="foxy-form"
+    data-foxy-form="remove"
+    method="post"
+    novalidate
+    hidden
+  >
+    <button type="submit" class="foxy-button" data-foxy="remove">
+      {l.removeCard}
+    </button>
+  </form>
+</foxy-astro-payment-method>
+
+<script>
+  import "../elements/payment-method";
+</script>

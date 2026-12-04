@@ -35,6 +35,19 @@ export class PortalError extends Error {
   }
 }
 
+const genericMessage = (status: number) =>
+  `Request failed with HTTP ${status}.`;
+
+/**
+ * The server's own words from an error response, or null when the error only
+ * carries the generic text, which is not worth showing to a customer.
+ */
+export function serverMessage(error: PortalError): string | null {
+  return error.message && error.message !== genericMessage(error.status)
+    ? error.message
+    : null;
+}
+
 /** Maps an HTTP error response to an error code. */
 export function codeForResponse(response: Response): PortalErrorCode {
   const { status } = response;
@@ -58,7 +71,7 @@ function hasRetryAfter(response: Response): boolean {
 export async function errorFromResponse(
   response: Response,
 ): Promise<PortalError> {
-  let message = `Request failed with HTTP ${response.status}.`;
+  let message = genericMessage(response.status);
   try {
     const body = (await response.json()) as {
       _embedded?: { "fx:errors"?: Array<{ message?: unknown }> };
