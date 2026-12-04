@@ -192,6 +192,7 @@ Store requirements:
 - Every string can be replaced with the `labels` prop. The keys are in `src/portal/labels.ts`.
 - Every component takes `store`, `storage` (`"cookie"` by default, or `"local"`), `labels`, `class` and `unstyled`.
 - The session cookies are readable by JavaScript. This is by design, as in Foxy's own portal. A cross-site scripting hole on your site would expose the session, so set a Content Security Policy. Every component calls the Customer API on your store's domain, so the policy needs `connect-src https://<your store domain>`. SignUpForm and PaymentMethod need more (see below).
+- The session cookies are set for your site's hostname (`Domain=<hostname>`, `Secure`, `SameSite=Lax`), so the browser also sends them to its subdomains. On `localhost` and IP addresses they are host-only.
 
 ### Components
 
@@ -286,15 +287,17 @@ import { OrderHistory } from "@foxy.io/astro/portal";
 ---
 
 <OrderHistory pageSize={10}>
-  <li slot="row" class="my-order">
-    <span data-foxy-field="id"></span>
-    <span data-foxy-field="total"></span>
-  </li>
+  <template slot="row" data-foxy="row">
+    <li class="my-order">
+      <span data-foxy-field="id"></span>
+      <span data-foxy-field="total"></span>
+    </li>
+  </template>
 </OrderHistory>
 ```
 
 - Props: `pageSize` (default 10, kept between 1 and 300).
-- A custom row in the `row` slot must be an `<li>`.
+- A custom row is a `<template slot="row" data-foxy="row">` holding one `<li>`. The component copies it for each order and fills the elements marked `data-foxy-field`: `id`, `date`, `total`, `status`, `receipt`. Without such a template, the default row is used.
 
 #### SubscriptionList
 
@@ -306,12 +309,36 @@ import { SubscriptionList } from "@foxy.io/astro/portal";
 <SubscriptionList />
 ```
 
+With a custom row:
+
+```astro
+---
+import { SubscriptionList } from "@foxy.io/astro/portal";
+---
+
+<SubscriptionList>
+  <template slot="row" data-foxy="row">
+    <li class="my-subscription">
+      <span data-foxy-field="status"></span>
+      <span data-foxy-field="frequency"></span>
+      <span data-foxy-field="next-date">
+        <time data-foxy-field="next-date-value"></time>
+      </span>
+      <button type="button" data-foxy-field="edit">
+        Change
+      </button>
+      <div data-foxy-field="edit-form"></div>
+    </li>
+  </template>
+</SubscriptionList>
+```
+
 - Lists up to 300 subscriptions and says so when it cuts the list.
 - Edit (frequency and next payment date) is offered for active subscriptions only, within the store's rules. When the store refuses a change, its message is shown.
 - Near midnight, the component's limits on the next date can be up to one day stricter than the store's.
 - In allowed-days rules, the component accepts Sunday as 0 or 7.
 - Dates are shown as the store's calendar dates.
-- A custom `row` slot must be an `<li>`.
+- A custom row is a `<template slot="row" data-foxy="row">` holding one `<li>`, as in OrderHistory. Editing needs an element marked `data-foxy-field="edit"` to open the form and one marked `data-foxy-field="edit-form"` to hold it. Without such a template, the default row is used.
 
 #### PaymentMethod
 
