@@ -27,7 +27,11 @@ export class FoxyProfile extends FoxyFormElement {
   protected readonly forms = ["profile", "password"] as const;
   /** The values last read from the API, to send only what changed. */
   #saved: Saved = { first_name: "", last_name: "", email: "" };
-  /** Names the session whose customer is on screen. */
+  /**
+   * Names the session whose customer is on screen; null while none is. Set
+   * only when a customer is filled in, so a save can only be for the
+   * customer on screen.
+   */
   #key: string | null = null;
 
   protected async render(): Promise<void> {
@@ -40,12 +44,11 @@ export class FoxyProfile extends FoxyFormElement {
       return;
     }
     const key = await this.client.sessionKey();
-    if (signal.aborted || this.flow) return;
-    if (!key) {
-      this.#signedOut();
-      return;
-    }
-    this.#key = key;
+    if (signal.aborted) return;
+    // Another session, or no customer on screen yet: nothing of a previous
+    // customer stays on screen, and no save can start, while this one loads.
+    if (!key || key !== this.#key) this.#signedOut();
+    if (!key || this.flow) return;
 
     let customer: Customer;
     try {
@@ -65,6 +68,7 @@ export class FoxyProfile extends FoxyFormElement {
     if (!(await this.#sameSession(key, signal))) return;
     if (signal.aborted || this.flow) return;
     this.#fill(customer);
+    this.#key = key;
     this.hidden = false;
     const content = this.field<HTMLElement>("content");
     if (content) content.hidden = false;

@@ -676,6 +676,82 @@ describe("foxy-astro-profile: another customer signed in elsewhere", () => {
     for (const input of passwordInputs(element)) expect(input.value).toBe("");
   });
 
+  /** Holds every GET from now on; PATCH answers as usual. Returns the releaser. */
+  function holdGets() {
+    const normal = fetchMock.getMockImplementation()!;
+    const pending: Array<() => void> = [];
+    fetchMock.mockImplementation((url, init) =>
+      init?.method === "PATCH"
+        ? normal(url, init)
+        : new Promise<Response>((resolve) =>
+            pending.push(() => resolve(json(customer))),
+          ),
+    );
+    return () => pending.splice(0).forEach((release) => release());
+  }
+
+  async function switchAndRender() {
+    switchCustomerElsewhere();
+    document.dispatchEvent(new Event("foxy:signin"));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  }
+
+  it("clears the previous customer before the next one is loaded", async () => {
+    const element = await mountSignedIn();
+    holdGets();
+    await switchAndRender();
+    expectCleared(element);
+  });
+
+  it("sends no profile change while the next customer is loading", async () => {
+    const element = await mountSignedIn();
+    holdGets();
+    await switchAndRender();
+    $(element, "first-name").value = "Augusta";
+    $(element, "last-name").value = "King";
+    $(element, "email").value = "ada@example.com";
+    $(element, "profile-password").value = "old-password";
+    submit(element, "profile");
+    fillPasswords(element);
+    submit(element, "password");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(writes()).toEqual([]);
+    expectCleared(element);
+  });
+
+  it("stays cleared and hidden while the next customer's GET never answers", async () => {
+    const element = await mountSignedIn();
+    holdGets();
+    await switchAndRender();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expectCleared(element);
+    expect(live(element)).toBe("");
+  });
+
+  it("does not hide or empty the form when the same customer is rendered again", async () => {
+    const element = await mountSignedIn();
+    const hiddenChanges: Array<string | null> = [];
+    const observer = new MutationObserver(() => {
+      hiddenChanges.push(element.getAttribute("hidden"));
+    });
+    observer.observe(element, {
+      attributes: true,
+      attributeFilter: ["hidden"],
+    });
+    $(element, "first-name").value = "Augusta";
+    document.dispatchEvent(new Event("foxy:signin"));
+    // Read before any await of the render: nothing was cleared.
+    expect($(element, "first-name").value).toBe("Augusta");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    observer.disconnect();
+    expect(hiddenChanges).toEqual([]);
+    expect(element.hidden).toBe(false);
+    expect($(element, "email").value).toBe("ada@example.com");
+    expect($(element, "summary-email").textContent).toBe("ada@example.com");
+    // As before: the loaded customer replaces what is on screen.
+    expect($(element, "first-name").value).toBe("Ada");
+  });
+
   it("does not announce a password change when the session changed during it", async () => {
     const element = await mountSignedIn();
     const normal = fetchMock.getMockImplementation()!;

@@ -40,7 +40,7 @@ const l = mergeLabels(labels);
   </p>
   <ul class="foxy-subscriptions-list foxy-list" data-foxy="rows"></ul>
 
-  {/* A template passed in the "row" slot comes first, so it wins. Its row must be an <li>, because the rows container is a <ul>. It needs an element with data-foxy-field="edit" to offer editing, and one with data-foxy-field="edit-form" to place the form. */}
+  {/* A template passed in the "row" slot comes first, so it wins. Its row must be an <li>, because the rows container is a <ul>. It needs an element with data-foxy-field="edit" to offer editing. An element with data-foxy-field="edit-form" is optional: the form goes inside it, or at the end of the row when there is none. */}
   <div data-foxy="custom-row" hidden>
     <slot name="row" />
   </div>

@@ -338,7 +338,7 @@ import { SubscriptionList } from "@foxy.io/astro/portal";
 - Near midnight, the component's limits on the next date can be up to one day stricter than the store's.
 - In allowed-days rules, the component accepts Sunday as 0 or 7.
 - Dates are shown as the store's calendar dates.
-- A custom row is a `<template slot="row" data-foxy="row">` holding one `<li>`, as in OrderHistory. Editing needs an element marked `data-foxy-field="edit"` to open the form and one marked `data-foxy-field="edit-form"` to hold it. Without such a template, the default row is used.
+- A custom row is a `<template slot="row" data-foxy="row">` holding one `<li>`, as in OrderHistory. Editing needs an element marked `data-foxy-field="edit"` to open the form. An element marked `data-foxy-field="edit-form"` is optional: the form goes inside it, or at the end of the row when there is none. Without such a template, the default row is used.
 
 #### PaymentMethod
 
