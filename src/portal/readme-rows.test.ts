@@ -76,7 +76,6 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  vi.stubEnv("PUBLIC_FOXY_STORE_DOMAIN", "shop.example.com");
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
 });
@@ -89,7 +88,6 @@ afterEach(() => {
   }
   vi.advanceTimersByTime(5);
   vi.useRealTimers();
-  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 

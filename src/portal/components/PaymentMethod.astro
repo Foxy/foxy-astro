@@ -1,4 +1,5 @@
 ---
+import config from "virtual:@foxy.io/astro/config";
 import { baseFor } from "../client/client";
 import { mergeLabels } from "../labels";
 
@@ -6,6 +7,7 @@ import { mergeLabels } from "../labels";
 // page says where the hosted card form is: `templateSetId` for the form of
 // one of the store's template sets, or `embedUrl` for an address on the
 // hosted origin.
+/** The store is the `store` option of the integration, so there is no prop for it. */
 interface Props {
   /** Template set whose payment methods the hosted card form should offer. */
   templateSetId?: string | number;
@@ -15,8 +17,6 @@ interface Props {
    * because the address receives what the customer types. Wins over `templateSetId`.
    */
   embedUrl?: string;
-  /** Store domain such as `shop.example.com`. Defaults to `PUBLIC_FOXY_STORE_DOMAIN`. */
-  store?: string;
   storage?: "cookie" | "local";
   labels?: Record<string, string>;
   class?: string;
@@ -27,26 +27,18 @@ interface Props {
 const {
   templateSetId,
   embedUrl,
-  store,
   storage,
   labels,
   unstyled,
   class: className,
 } = Astro.props;
 
-const domain = store ?? import.meta.env.PUBLIC_FOXY_STORE_DOMAIN;
-if (!domain) {
-  throw new Error(
-    '<PaymentMethod> needs a store domain: pass the "store" prop or set PUBLIC_FOXY_STORE_DOMAIN.',
-  );
-}
-
 const l = mergeLabels(labels);
 ---
 
 <foxy-astro-payment-method
   class:list={["foxy-portal", "foxy-payment-method", className]}
-  base={baseFor(domain)}
+  base={baseFor(config.storeDomain)}
   storage={storage}
   labels={labels ? JSON.stringify(labels) : undefined}
   template-set-id={

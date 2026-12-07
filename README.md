@@ -147,19 +147,7 @@ The portal components let a visitor sign in, sign up, manage their profile, see 
 
 ### Install and set up
 
-```sh
-npm install @foxy.io/astro
-```
-
-Astro 7 is a peer dependency. The portal needs no change in `astro.config.mjs`.
-
-Set the store domain once, in `.env`:
-
-```sh
-PUBLIC_FOXY_STORE_DOMAIN=shop.example.com
-```
-
-Or pass `store="shop.example.com"` to each component. A component with neither throws when it renders: at build time on a prerendered page, at request time on an on-demand page.
+Install the package and add the integration with your store domain, as described in [Installation](#installation). The portal components and the members middleware read the store domain from the integration's `store` option, so there is nothing else to configure and no store prop or environment variable.
 
 Import the stylesheet once, for example in your layout:
 
@@ -190,7 +178,7 @@ Store requirements:
 
 - They render in the light DOM. Class names start with `foxy-` and tokens start with `--foxy-`, so your CSS can reach every element.
 - Every string can be replaced with the `labels` prop. The keys are in `src/portal/labels.ts`.
-- Every component takes `store`, `storage` (`"cookie"` by default, or `"local"`), `labels`, `class` and `unstyled`.
+- Every component takes `storage` (`"cookie"` by default, or `"local"`), `labels`, `class` and `unstyled`.
 - The session cookies are readable by JavaScript. This is by design, as in Foxy's own portal. A cross-site scripting hole on your site would expose the session, so set a Content Security Policy. Every component calls the Customer API on your store's domain, so the policy needs `connect-src https://<your store domain>`. SignUpForm and PaymentMethod need more (see below).
 - The session cookies are set for your site's hostname (`Domain=<hostname>`, `Secure`, `SameSite=Lax`), so the browser also sends them to its subdomains. On `localhost` and IP addresses they are host-only.
 
@@ -448,14 +436,13 @@ if (client.isSignedIn()) {
 
 ## Members middleware
 
-The middleware protects pages on the server. Use it for anything private: `<Show>` only hides content in the browser.
+The middleware protects pages on the server. Use it for anything private: `<Show>` only hides content in the browser. It uses the store you set in the integration's `store` option.
 
 ```ts
 // src/middleware.ts
 import { foxyMembers } from "@foxy.io/astro/server";
 
 export const onRequest = foxyMembers({
-  store: import.meta.env.PUBLIC_FOXY_STORE_DOMAIN,
   signInUrl: "/sign-in",
   deniedUrl: "/upgrade",
   rules: [
@@ -469,7 +456,6 @@ export const onRequest = foxyMembers({
 
 Options:
 
-- `store`: the store domain.
 - `signInUrl`: where signed-out visitors go, with `?redirect=<path>`. This page is never gated.
 - `deniedUrl`: where signed-in visitors who fail a rule go. Default: `signInUrl`.
 - `rules`: a list of `{ paths, activeSubscription?, attribute? }`.
@@ -510,7 +496,7 @@ const blocked = await requireCustomer(Astro, members, {
 });
 if (blocked) return blocked;
 
-const customer = await getCustomer(Astro, { store: members.store });
+const customer = await getCustomer(Astro);
 ---
 ```
 

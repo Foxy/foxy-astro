@@ -1,7 +1,9 @@
 ---
+import config from "virtual:@foxy.io/astro/config";
 import { baseFor } from "../client/client";
 import { mergeLabels } from "../labels";
 
+/** The store is the `store` option of the integration, so there is no prop for it. */
 interface Props {
   /**
    * Where to go after signing in, unless the URL has a same-site `?redirect=`
@@ -12,8 +14,6 @@ interface Props {
   allowExternalRedirect?: boolean;
   /** Do not ask for a new password after a sign-in with a temporary password. */
   skipPasswordReset?: boolean;
-  /** Store domain such as `shop.example.com`. Defaults to `PUBLIC_FOXY_STORE_DOMAIN`. */
-  store?: string;
   storage?: "cookie" | "local";
   labels?: Record<string, string>;
   class?: string;
@@ -25,19 +25,11 @@ const {
   redirect,
   allowExternalRedirect = false,
   skipPasswordReset = false,
-  store,
   storage,
   labels,
   unstyled,
   class: className,
 } = Astro.props;
-
-const domain = store ?? import.meta.env.PUBLIC_FOXY_STORE_DOMAIN;
-if (!domain) {
-  throw new Error(
-    '<SignInForm> needs a store domain: pass the "store" prop or set PUBLIC_FOXY_STORE_DOMAIN.',
-  );
-}
 
 const l = mergeLabels(labels);
 // Ids must stay unique when a page has more than one form.
@@ -46,7 +38,7 @@ const id = `foxy-sign-in-${crypto.randomUUID().slice(0, 8)}`;
 
 <foxy-astro-sign-in
   class:list={["foxy-portal", "foxy-sign-in", className]}
-  base={baseFor(domain)}
+  base={baseFor(config.storeDomain)}
   storage={storage}
   labels={labels ? JSON.stringify(labels) : undefined}
   redirect={redirect}

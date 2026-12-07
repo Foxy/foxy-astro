@@ -1,12 +1,12 @@
 ---
+import config from "virtual:@foxy.io/astro/config";
 import { baseFor } from "../client/client";
 import { mergeLabels } from "../labels";
 
+/** The store is the `store` option of the integration, so there is no prop for it. */
 interface Props {
   /** Orders to load per request. Defaults to 10; values are kept between 1 and 300. */
   pageSize?: number;
-  /** Store domain such as `shop.example.com`. Defaults to `PUBLIC_FOXY_STORE_DOMAIN`. */
-  store?: string;
   storage?: "cookie" | "local";
   labels?: Record<string, string>;
   class?: string;
@@ -16,26 +16,18 @@ interface Props {
 
 const {
   pageSize = 10,
-  store,
   storage,
   labels,
   unstyled,
   class: className,
 } = Astro.props;
 
-const domain = store ?? import.meta.env.PUBLIC_FOXY_STORE_DOMAIN;
-if (!domain) {
-  throw new Error(
-    '<OrderHistory> needs a store domain: pass the "store" prop or set PUBLIC_FOXY_STORE_DOMAIN.',
-  );
-}
-
 const l = mergeLabels(labels);
 ---
 
 <foxy-astro-orders
   class:list={["foxy-portal", "foxy-orders", className]}
-  base={baseFor(domain)}
+  base={baseFor(config.storeDomain)}
   storage={storage}
   labels={labels ? JSON.stringify(labels) : undefined}
   page-size={String(pageSize)}

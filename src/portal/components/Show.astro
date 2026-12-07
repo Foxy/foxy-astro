@@ -1,6 +1,8 @@
 ---
+import config from "virtual:@foxy.io/astro/config";
 import { baseFor } from "../client/client";
 
+/** The store is the `store` option of the integration, so there is no prop for it. */
 interface Props {
   /** Shows the content when this holds. */
   when: "signed-in" | "signed-out" | "subscribed" | "attribute";
@@ -10,8 +12,6 @@ interface Props {
   name?: string;
   /** With `when="attribute"`: the attribute's value. */
   value?: string;
-  /** Store domain such as `shop.example.com`. Defaults to `PUBLIC_FOXY_STORE_DOMAIN`. */
-  store?: string;
   storage?: "cookie" | "local";
   labels?: Record<string, string>;
   class?: string;
@@ -24,24 +24,16 @@ const {
   code,
   name,
   value,
-  store,
   storage,
   labels,
   unstyled,
   class: className,
 } = Astro.props;
-
-const domain = store ?? import.meta.env.PUBLIC_FOXY_STORE_DOMAIN;
-if (!domain) {
-  throw new Error(
-    '<Show> needs a store domain: pass the "store" prop or set PUBLIC_FOXY_STORE_DOMAIN.',
-  );
-}
 ---
 
 <foxy-astro-show
   class:list={["foxy-portal", "foxy-show", className]}
-  base={baseFor(domain)}
+  base={baseFor(config.storeDomain)}
   storage={storage}
   labels={labels ? JSON.stringify(labels) : undefined}
   when={when}

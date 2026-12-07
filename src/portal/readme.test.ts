@@ -75,3 +75,27 @@ describe("README examples", () => {
     }
   });
 });
+
+describe("README setup", () => {
+  it("sets the store on the integration", () => {
+    expect(readme).toContain(
+      'integrations: [foxy({ store: "mystore.foxycart.com" })]',
+    );
+  });
+
+  it("points the portal setup to the integration", () => {
+    const section = readme.slice(
+      readme.indexOf("### Install and set up"),
+      readme.indexOf("### Entry points"),
+    );
+    expect(section).toContain("integration's `store` option");
+    expect(section).not.toContain("npm install");
+  });
+
+  it("no longer sets the store by prop, option or environment variable", () => {
+    expect(readme).not.toContain("PUBLIC_FOXY_STORE_DOMAIN");
+    expect(readme).not.toMatch(/store=/);
+    expect(readme).not.toMatch(/store: (?!"mystore)/);
+    expect(readme).not.toContain("members.store");
+  });
+});

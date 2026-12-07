@@ -1,10 +1,10 @@
 ---
+import config from "virtual:@foxy.io/astro/config";
 import { baseFor } from "../client/client";
 import { mergeLabels } from "../labels";
 
+/** The store is the `store` option of the integration, so there is no prop for it. */
 interface Props {
-  /** Store domain such as `shop.example.com`. Defaults to `PUBLIC_FOXY_STORE_DOMAIN`. */
-  store?: string;
   storage?: "cookie" | "local";
   labels?: Record<string, string>;
   class?: string;
@@ -12,21 +12,14 @@ interface Props {
   unstyled?: boolean;
 }
 
-const { store, storage, labels, unstyled, class: className } = Astro.props;
-
-const domain = store ?? import.meta.env.PUBLIC_FOXY_STORE_DOMAIN;
-if (!domain) {
-  throw new Error(
-    '<SubscriptionList> needs a store domain: pass the "store" prop or set PUBLIC_FOXY_STORE_DOMAIN.',
-  );
-}
+const { storage, labels, unstyled, class: className } = Astro.props;
 
 const l = mergeLabels(labels);
 ---
 
 <foxy-astro-subscriptions
   class:list={["foxy-portal", "foxy-subscriptions", className]}
-  base={baseFor(domain)}
+  base={baseFor(config.storeDomain)}
   storage={storage}
   labels={labels ? JSON.stringify(labels) : undefined}
   data-foxy-cloak

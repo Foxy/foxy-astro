@@ -10,7 +10,8 @@ import {
   type MembersOptions,
 } from "./members";
 
-const STORE = "example.foxycart.com";
+// The domain the unit tests' integration config has (test/virtual-config.ts).
+const STORE = "shop.example.com";
 const API = `https://${STORE}/s/customer`;
 const TOKEN = "tok-123";
 const CUSTOMER = {
@@ -157,7 +158,6 @@ function options(
   extra: Partial<MembersOptions> = {},
 ): MembersOptions {
   return {
-    store: STORE,
     signInUrl: "/sign-in",
     deniedUrl: "/upgrade",
     rules,
@@ -1457,7 +1457,6 @@ describe("foxyMembers", () => {
 
   describe("options", () => {
     it.each<[string, Partial<MembersOptions>]>([
-      ["a store with a path", { store: "example.foxycart.com/x" }],
       ["a relative sign-in URL", { signInUrl: "sign-in" }],
       ["a protocol-relative sign-in URL", { signInUrl: "//evil.example" }],
       ["a non-http denied URL", { deniedUrl: "javascript:alert(1)" }],
@@ -1492,11 +1491,54 @@ describe("foxyMembers", () => {
   });
 });
 
+describe("store domain", () => {
+  // The domain comes from the integration's `store` option, which unit tests
+  // replace with test/virtual-config.ts.
+  const calledUrls = () => fetchMock.mock.calls.map(([url]) => String(url));
+
+  it("reads the Customer API of the integration's store", async () => {
+    await run(MEMBERS, context("/members", signedIn));
+    expect(calledUrls()).toEqual([`https://shop.example.com/s/customer/`]);
+  });
+
+  it("does the same in getCustomer and requireCustomer", async () => {
+    await getCustomer(context("/a", signedIn) as unknown as APIContext, {
+      fetch: fetchMock,
+    });
+    clearCacheForTests();
+    await requireCustomer(
+      context("/a", signedIn) as unknown as APIContext,
+      options([]),
+    );
+    expect(calledUrls()).toEqual([
+      "https://shop.example.com/s/customer/",
+      "https://shop.example.com/s/customer/",
+    ]);
+  });
+
+  it("has no `store` option: a leftover one is ignored", async () => {
+    const stale = { store: "other.example.com" } as Partial<MembersOptions>;
+    await run(MEMBERS, context("/members", signedIn), page(), stale);
+    expect(calledUrls()).toEqual([`https://shop.example.com/s/customer/`]);
+  });
+
+  it("does not accept `store` in the types", () => {
+    const rejected: MembersOptions = {
+      // @ts-expect-error the store comes from the integration.
+      store: "other.example.com",
+      signInUrl: "/sign-in",
+      rules: [],
+    };
+    expect(rejected.signInUrl).toBe("/sign-in");
+    // @ts-expect-error getCustomer has no `store` option either.
+    void (() => getCustomer({} as APIContext, { store: "other.example.com" }));
+  });
+});
+
 describe("getCustomer", () => {
   it("returns the signed-in customer, sharing the cache", async () => {
     const ctx = context("/anything", signedIn);
     const customer = await getCustomer(ctx as unknown as APIContext, {
-      store: STORE,
       fetch: fetchMock,
     });
     expect(customer).toEqual({
@@ -1510,7 +1552,7 @@ describe("getCustomer", () => {
   });
 
   it("returns null without a session, on 401 and on failure", async () => {
-    const opts = { store: STORE, fetch: fetchMock };
+    const opts = { fetch: fetchMock };
     expect(
       await getCustomer(context("/a") as unknown as APIContext, opts),
     ).toBeNull();
@@ -1539,7 +1581,6 @@ describe("getCustomer", () => {
       if (value !== null) headers.set("Cache-Control", value);
       const ctx = context("/a", signedIn, { response: { headers } });
       await getCustomer(ctx as unknown as APIContext, {
-        store: STORE,
         fetch: fetchMock,
       });
       expect(headers.get("Cache-Control")).toBe(expected);
@@ -1550,7 +1591,6 @@ describe("getCustomer", () => {
     const headers = new Headers({ "Cache-Control": "public, max-age=600" });
     const ctx = context("/a", undefined, { response: { headers } });
     await getCustomer(ctx as unknown as APIContext, {
-      store: STORE,
       fetch: fetchMock,
     });
     expect(headers.get("Cache-Control")).toBe("public, max-age=600");

@@ -7,6 +7,11 @@ import { getViteConfig } from "astro/config";
 export default getViteConfig({
   resolve: {
     alias: {
+      // The integration provides this module in a real site. Unit tests have no integration, so
+      // they read a fixed config for `shop.example.com` from a fixture.
+      "virtual:@foxy.io/astro/config": fileURLToPath(
+        new URL("./test/virtual-config.ts", import.meta.url),
+      ),
       // `// @vitest-environment happy-dom-ssr` loads this file.
       "vitest-environment-happy-dom-ssr": fileURLToPath(
         new URL("./test/happy-dom-ssr.ts", import.meta.url),

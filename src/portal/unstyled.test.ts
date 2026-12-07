@@ -28,7 +28,7 @@ let container: AstroContainer;
 
 async function render(component: Component, props: Record<string, unknown>) {
   const html = await container.renderToString(component, {
-    props: { store: "shop.example.com", ...props },
+    props,
   });
   const template = document.createElement("template");
   template.innerHTML = html;
@@ -143,13 +143,13 @@ describe("unstyled inside another component", () => {
 
   async function nested(wrapperProps: Record<string, unknown> = {}) {
     const unstyled = await container.renderToString(SignInForm, {
-      props: { store: "shop.example.com", unstyled: true },
+      props: { unstyled: true },
     });
     const styled = await container.renderToString(SignInForm, {
-      props: { store: "shop.example.com" },
+      props: {},
     });
     const html = await container.renderToString(Show, {
-      props: { store: "shop.example.com", when: "signed-out", ...wrapperProps },
+      props: { when: "signed-out", ...wrapperProps },
       slots: { default: unstyled + styled },
     });
     const host = document.createElement("div");

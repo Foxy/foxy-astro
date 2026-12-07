@@ -1,7 +1,7 @@
 import type { APIContext, MiddlewareHandler } from "astro";
+import config from "virtual:@foxy.io/astro/config";
 import {
   cacheSecondsFrom,
-  customerApiBase,
   fetchAs,
   type CustomerApiOptions,
 } from "./customer-api";
@@ -48,9 +48,11 @@ export interface MemberRule {
   attribute?: { name: string; value?: string };
 }
 
+/**
+ * The middleware reads the store domain from the `store` option of the
+ * `@foxy.io/astro` integration, so there is no store option here.
+ */
 export interface MembersOptions {
-  /** Store domain, such as `example.foxycart.com`. */
-  store: string;
   /**
    * Sign-in page, such as `/sign-in`. Signed-out visitors go here with
    * `?redirect=<path>`. It is never gated, in any form Astro serves it as:
@@ -198,7 +200,7 @@ export function foxyMembers(options: MembersOptions): MiddlewareHandler {
  */
 export async function getCustomer(
   context: APIContext,
-  options: Pick<MembersOptions, "store" | "cacheSeconds" | "fetch">,
+  options: Pick<MembersOptions, "cacheSeconds" | "fetch"> = {},
 ): Promise<FoxyLocals["customer"]> {
   const api = apiOptions(options);
   if (context.isPrerendered) return null;
@@ -304,11 +306,10 @@ function warnPrerendered(pathname: string): void {
 }
 
 function apiOptions(
-  options: Pick<MembersOptions, "store" | "cacheSeconds" | "fetch">,
+  options: Pick<MembersOptions, "cacheSeconds" | "fetch">,
 ): CustomerApiOptions {
-  customerApiBase(options.store);
   return {
-    store: options.store,
+    store: config.storeDomain,
     cacheSeconds: cacheSecondsFrom(options.cacheSeconds),
     fetch: options.fetch,
   };
