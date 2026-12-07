@@ -33,6 +33,7 @@ export default function foxy(options: FoxyOptions): AstroIntegration {
     hooks: {
       "astro:config:setup": ({
         config: astroConfig,
+        command,
         updateConfig,
         injectScript,
         addMiddleware,
@@ -40,7 +41,7 @@ export default function foxy(options: FoxyOptions): AstroIntegration {
         // `options` can be missing in an untyped config, e.g. `foxy()` as written by `astro add`.
         const config = resolveConfig(options?.store);
         // Validated here so a bad option fails the start-up, not the first request.
-        members = setUpMembers(options?.members, astroConfig.base);
+        members = setUpMembers(options?.members, astroConfig.base, command);
         if (members) {
           addMiddleware({ order: "pre", entrypoint: members.entrypoint });
         }

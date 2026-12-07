@@ -1,4 +1,5 @@
 import type { AstroIntegrationLogger } from "astro";
+import { cacheSecondsFrom } from "./customer-api";
 import type { MembersOptions } from "./members";
 import { findRules, requestPaths, resolveRules } from "./members-rules";
 
@@ -33,11 +34,13 @@ export interface MembersSetup {
  * Validates the `members` option with the checks `foxyMembers` runs and
  * prepares the middleware set-up. Throws the same error `foxyMembers` would,
  * so a bad option fails `astro dev` and `astro build` at start-up. Returns
- * nothing when the option is not set. `base` is Astro's configured base.
+ * nothing when the option is not set. `base` is Astro's configured base;
+ * `command` is Astro's (`"build"` for `astro build`).
  */
 export function setUpMembers(
   members: unknown,
   base: string,
+  command: string = "dev",
 ): MembersSetup | undefined {
   if (members === undefined) return undefined;
   // Not an object: resolveRules gives the error foxyMembers gives.
@@ -46,10 +49,16 @@ export function setUpMembers(
   }
   rejectOptionsFromElsewhere(members as object);
   const options = members as FoxyMembersOptions;
-  // Throws on a bad option. The middleware validates the same options again
-  // when it starts, which cannot fail.
+  // Throws on a bad option, in the order foxyMembers checks them. The
+  // middleware checks the same options again when it starts, and cannot fail
+  // after this.
   const rules = resolveRules({ ...options, base });
-  const source = `export default ${JSON.stringify({ ...options, base })};`;
+  cacheSecondsFrom(options.cacheSeconds);
+  // Prerendering only happens in `astro build`, and the build hook below
+  // reports each covered page there, so the middleware stays quiet about them.
+  const source =
+    `export default ${JSON.stringify({ ...options, base })};
+` + `export const quietPrerender = ${command === "build"};`;
 
   return {
     entrypoint: new URL("./middleware-entry.ts", import.meta.url),
@@ -59,17 +68,34 @@ export function setUpMembers(
       load: (id) => (id === RESOLVED_ID ? source : undefined),
     },
     warnAboutPrerenderedPages(pages, logger) {
+      // The site's origin is not known at build time. A sign-in or denied URL
+      // written as an absolute URL is on the site when the request has that
+      // origin, so a page also has to be covered as served from each such origin.
+      const origins = new Set(["https://site.invalid"]);
+      for (const target of [options.signInUrl, options.deniedUrl]) {
+        if (typeof target === "string" && /^https?:\/\//i.test(target)) {
+          origins.add(new URL(target).origin);
+        }
+      }
       const covered: string[] = [];
       for (const { pathname } of pages) {
         // The same check the middleware makes for a request to the page.
-        const url = new URL(`/${pathname}`, "https://site.invalid");
-        let paths: string[];
-        try {
-          paths = requestPaths(url, url, rules.base);
-        } catch {
-          continue; // The middleware answers such a path with 400.
+        const isCovered = [...origins].every((origin) => {
+          const url = new URL(`/${pathname}`, origin);
+          try {
+            const paths = requestPaths(url, url, rules.base);
+            return findRules(rules, paths, url).length > 0;
+          } catch {
+            return false; // The middleware answers such a path with 400.
+          }
+        });
+        // Listed as served, with the site's base.
+        if (isCovered) {
+          covered.push(
+            (rules.base[0] ?? "") +
+              new URL(`/${pathname}`, "https://site.invalid").pathname,
+          );
         }
-        if (findRules(rules, paths, url).length > 0) covered.push(url.pathname);
       }
       if (covered.length === 0) return;
       logger.warn(

@@ -109,52 +109,81 @@ describe("members option, in a build", () => {
     );
   });
 
-  it("warns for a page under a base, which the pathnames leave out", async () => {
-    const written: string[] = [];
-    for (const stream of [process.stdout, process.stderr]) {
-      vi.spyOn(stream, "write").mockImplementation(((chunk: unknown) => {
-        written.push(String(chunk));
-        return true;
-      }) as never);
-    }
-    const site = await buildFixture({
-      options: {
-        store: "shop.example.com",
-        members: { ...MEMBERS, signInUrl: "/shop/sign-in" },
-      },
-      base: "/shop",
-      pages: { "members/index.astro": PAGE, "sign-in.astro": PAGE },
-      logLevel: "warn",
-    });
-    vi.restoreAllMocks();
-    if (site.error) throw site.error;
-    const output = written.join("");
-    expect(output).toContain("/members/");
-    expect(output).not.toContain("/sign-in/");
-  });
-
-  it("warns once at the end of the build, without failing it", async () => {
-    const written: string[] = [];
-    for (const stream of [process.stdout, process.stderr]) {
-      vi.spyOn(stream, "write").mockImplementation(((chunk: unknown) => {
-        written.push(String(chunk));
-        return true;
-      }) as never);
-    }
-    const site = await buildFixture({
+  it("warns once for a covered page, from the build hook only", async () => {
+    const { text, site } = await buildCapturingLogs({
       options: { store: "shop.example.com", members: MEMBERS },
       pages: {
         "index.astro": PAGE,
         "members/index.astro": PAGE,
         "sign-in.astro": PAGE,
       },
-      logLevel: "warn",
     });
-    vi.restoreAllMocks();
     if (site.error) throw site.error;
-    const output = written.join("");
-    expect(output).toContain("/members/");
-    expect(output).toContain("export const prerender = false");
-    expect(output).not.toContain("/sign-in/");
+    // The summary, listing the page once; not the middleware's per-page line.
+    expect(count(text, "a members rule but")).toBe(1);
+    expect(count(text, "  /members/")).toBe(1);
+    expect(count(text, "is protected but prerendered")).toBe(0);
+    expect(count(text, "export const prerender = false")).toBe(1);
+    expect(text).not.toContain("/sign-in/");
+  });
+
+  it("lists a page under a base as served", async () => {
+    const { text, site } = await buildCapturingLogs({
+      options: {
+        store: "shop.example.com",
+        members: { ...MEMBERS, signInUrl: "/shop/sign-in" },
+      },
+      base: "/shop",
+      pages: { "members/index.astro": PAGE, "sign-in.astro": PAGE },
+    });
+    if (site.error) throw site.error;
+    expect(count(text, "  /shop/members/")).toBe(1);
+    expect(count(text, "is protected but prerendered")).toBe(0);
+    expect(text).not.toContain("sign-in/");
+  });
+
+  it("keeps the middleware's own warning for a site that registers it itself", async () => {
+    // Not through the integration's option: the middleware is the site's.
+    const { text, site } = await buildCapturingLogs({
+      options: { store: "shop.example.com" },
+      pages: { "members/index.astro": PAGE },
+      integrations: [
+        {
+          name: "own-middleware",
+          hooks: {
+            "astro:config:setup": ({ addMiddleware }) => {
+              addMiddleware({
+                order: "pre",
+                entrypoint: new URL("./own-middleware.ts", import.meta.url),
+              });
+            },
+          },
+        },
+      ],
+    });
+    if (site.error) throw site.error;
+    expect(count(text, "is protected but prerendered")).toBe(1);
+    expect(count(text, "a members rule but")).toBe(0);
   });
 });
+
+function count(text: string, needle: string): number {
+  return text.split(needle).length - 1;
+}
+
+/** Builds a fixture and returns everything it logged, from Astro's logger and `console`. */
+async function buildCapturingLogs(fixture: Parameters<typeof buildFixture>[0]) {
+  const written: string[] = [];
+  const keep = (chunk: unknown) => {
+    written.push(String(chunk));
+    return true;
+  };
+  vi.spyOn(process.stdout, "write").mockImplementation(keep as never);
+  vi.spyOn(process.stderr, "write").mockImplementation(keep as never);
+  vi.spyOn(console, "warn").mockImplementation((...args) => {
+    written.push(args.join(" ") + "\n");
+  });
+  const site = await buildFixture({ ...fixture, logLevel: "warn" });
+  vi.restoreAllMocks();
+  return { text: written.join(""), site };
+}

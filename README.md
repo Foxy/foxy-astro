@@ -468,7 +468,7 @@ export default defineConfig({
 });
 ```
 
-The integration registers the middleware to run before your own, gives it Astro's configured `base`, and checks the options when Astro starts, so a bad rule or URL fails `astro dev` and `astro build` with a clear message. `members` takes every option below except `base` and `fetch`. The type is `FoxyMembersOptions`, exported from `@foxy.io/astro`.
+The integration registers the middleware to run before your own, gives it Astro's configured `base`, and checks every option when Astro starts (rules, URLs, conditions and `cacheSeconds`, with the same checks and messages as `foxyMembers`), so a bad value fails `astro dev` and `astro build` with a clear message. `members` takes every option below except `base` and `fetch`. The type is `FoxyMembersOptions`, exported from `@foxy.io/astro`.
 
 Alternatively, register the middleware yourself in `src/middleware.ts`. Do this when you need `fetch`, or to combine it with your own middleware with Astro's `sequence`:
 
@@ -504,7 +504,7 @@ Details:
 
 - The middleware reads the session from the `fx.customer` cookie, so the portal components on your site must use the default `storage="cookie"`. With `storage="local"` the middleware never sees the session.
 - `deniedUrl` should not be a page whose SignInForm sends signed-in visitors on to a protected path: a customer who fails the rule would be sent back and forth. Point it at a page that explains the requirement, such as an upgrade page.
-- It needs on-demand rendering (an adapter). With Astro's default static output, each protected page needs `export const prerender = false`; with `output: "server"` pages are on-demand already. Prerendered pages are not protected: a rule that matches one redirects everyone to sign-in. With the integration's `members` option, the build ends with one warning that lists each prerendered page a rule covers (the sign-in and denied pages are never listed); the build still succeeds, so fix the pages or set `output: "server"`. The middleware also logs a warning when it handles such a page, which is the only warning with `foxyMembers` in `src/middleware.ts` and in `astro dev`.
+- It needs on-demand rendering (an adapter). With Astro's default static output, each protected page needs `export const prerender = false`; with `output: "server"` pages are on-demand already. Prerendered pages are not protected: a rule that matches one redirects everyone to sign-in. With the integration's `members` option, the build ends with one warning that lists each prerendered page a rule covers, as served (with your `base`). The sign-in and denied pages are never listed, including when you give them as absolute URLs. The build still succeeds, so fix the pages or set `output: "server"`. The integration's middleware does not also log a line per page during the build. The middleware does log a warning when it handles such a page in `astro dev`, and with `foxyMembers` in `src/middleware.ts`, where there is no build summary.
 - A rule covers the paths it lists. Static assets are not checked. Endpoints, actions and server islands have their own paths, so a page's rule does not cover them: add rules for their paths or check the customer inside them.
 - Paths are case-sensitive. A rule matches with or without the site's `base`.
 - Subscription rules read up to 300 subscriptions and trust the subscription's active flag. Attribute rules read the first 300 attributes.

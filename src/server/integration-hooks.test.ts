@@ -95,7 +95,9 @@ describe("the members option", () => {
     );
     const source = virtualModule(plugins, "virtual:@foxy.io/astro/members");
     expect(source.startsWith("export default ")).toBe(true);
-    expect(JSON.parse(source.slice("export default ".length, -1))).toEqual({
+    expect(
+      JSON.parse(source.slice("export default ".length, source.indexOf(";\n"))),
+    ).toEqual({
       signInUrl: "/sign-in",
       deniedUrl: "/upgrade",
       cacheSeconds: 5,
@@ -103,6 +105,18 @@ describe("the members option", () => {
       base: "/shop",
     });
   });
+
+  it.each([
+    ["build", true],
+    ["dev", false],
+  ])(
+    "tells the middleware to stay quiet about prerendered pages only in %s: %s",
+    (command, quiet) => {
+      const setup = setUpMembers(MEMBERS, "/", command)!;
+      const source = setup.vitePlugin.load("\0virtual:@foxy.io/astro/members")!;
+      expect(source).toContain(`export const quietPrerender = ${quiet};`);
+    },
+  );
 
   it("keeps the config module the same", () => {
     const { plugins } = runSetup({
@@ -136,6 +150,23 @@ describe("the members option", () => {
       ),
     ).toBe(expected);
   });
+
+  it.each([
+    ["negative", -1],
+    ["not a number", "abc"],
+    ["NaN", NaN],
+    ["Infinity", Infinity],
+  ])(
+    "fails at config time with a cacheSeconds that is %s, as foxyMembers does",
+    (_, cacheSeconds) => {
+      const members = { ...MEMBERS, cacheSeconds } as never;
+      const expected = messageOf(() => foxyMembers(members));
+      expect(expected).toContain('"cacheSeconds"');
+      expect(
+        messageOf(() => runSetup({ store: "shop.example.com", members })),
+      ).toBe(expected);
+    },
+  );
 
   it.each(["base", "fetch"])(
     "rejects `%s`, which the middleware reads from elsewhere",
@@ -227,15 +258,30 @@ describe("the build warning for prerendered pages", () => {
       signInUrl: "/shop/sign-in",
       rules: [{ paths: ["/members/*"] }],
     };
-    const [message] = warnings(
-      ["members/x/", "shop/members/y/", "sign-in/"],
-      members,
-      "/shop",
-    );
-    expect(message).toContain("members/x/");
-    expect(message).toContain("members/y/");
-    expect(message).not.toContain("/sign-in/");
+    const [message] = warnings(["members/x/", "sign-in/"], members, "/shop");
+    expect(message).toContain("  /shop/members/x/\n");
+    expect(message).not.toContain("sign-in/");
   });
+
+  it("lists the page as served, with the base, for the index too", () => {
+    const members = { signInUrl: "/shop/sign-in", rules: [{ paths: ["/*"] }] };
+    const [message] = warnings([""], members, "/shop");
+    expect(message).toMatch(/^ {2}\/shop\/$/m);
+  });
+
+  it.each([
+    ["sign-in", "https://shop.example.com/sign-in", undefined],
+    ["denied", "/sign-in", "https://shop.example.com/upgrade"],
+  ])(
+    "never counts an absolute %s URL on the site",
+    (_, signInUrl, deniedUrl) => {
+      const members = { signInUrl, deniedUrl, rules: [{ paths: ["/*"] }] };
+      const [message] = warnings(["sign-in/", "upgrade/", "about/"], members);
+      expect(message).toContain("  /about/");
+      expect(message).not.toContain("  /sign-in/");
+      if (deniedUrl) expect(message).not.toContain("  /upgrade/");
+    },
+  );
 
   it("is not called for a site without the option", () => {
     expect(setUpMembers(undefined, "/")).toBeUndefined();

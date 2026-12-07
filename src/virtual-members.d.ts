@@ -3,4 +3,6 @@
 declare module "virtual:@foxy.io/astro/members" {
   const options: import("./server/members").MembersOptions;
   export default options;
+  /** True in `astro build`, where the integration reports prerendered pages itself. */
+  export const quietPrerender: boolean;
 }

@@ -7,3 +7,4 @@ export default {
   rules: [{ paths: ["/members/*"] }],
   base: "/shop",
 };
+export const quietPrerender = false;

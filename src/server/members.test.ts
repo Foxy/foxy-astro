@@ -2,6 +2,7 @@ import type { APIContext, MiddlewareNext } from "astro";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearCacheForTests } from "./customer-api";
 import {
+  createMembersMiddleware,
   foxyMembers,
   getCustomer,
   requireCustomer,
@@ -1709,3 +1710,41 @@ describe("requireCustomer", () => {
     expect(result?.status).toBe(503);
   });
 });
+
+describe("the prerender warning of the integration's middleware", () => {
+  const options = { signInUrl: "/sign-in", rules: [{ paths: ["/members/*"] }] };
+  const prerendered = () => ({
+    ...makeContextForQuietTest("/members/x"),
+  });
+
+  it.each([
+    [false, 1],
+    [true, 0],
+  ])(
+    "with quietPrerender %s logs %i warnings, and redirects either way",
+    async (quietPrerender, count) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const middleware = createMembersMiddleware(options, { quietPrerender });
+      const response = (await middleware(
+        prerendered(),
+        (async () => new Response("page")) as unknown as MiddlewareNext,
+      )) as Response;
+      expect(response.status).toBe(302);
+      expect(warn).toHaveBeenCalledTimes(count);
+      warn.mockRestore();
+    },
+  );
+});
+
+function makeContextForQuietTest(path: string): APIContext {
+  const url = new URL(path, "https://shop.example.com");
+  return {
+    url,
+    request: new Request(url),
+    cookies: { get: () => undefined },
+    locals: {},
+    isPrerendered: true,
+    redirect: (location: string, status = 302) =>
+      new Response(null, { status, headers: { Location: location } }),
+  } as unknown as APIContext;
+}

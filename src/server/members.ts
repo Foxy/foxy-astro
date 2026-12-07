@@ -141,6 +141,23 @@ const PRIVATE = "private, no-store";
  * to sign-in at build time and logs a warning.
  */
 export function foxyMembers(options: MembersOptions): MiddlewareHandler {
+  return createMembersMiddleware(options, {});
+}
+
+/** For the integration's own middleware entry; not part of the public API. */
+export interface InternalMembersOptions {
+  /**
+   * Do not log the per-page warning for a prerendered page a rule covers: the
+   * integration reports those pages once at the end of the build.
+   */
+  quietPrerender?: boolean;
+}
+
+/** `foxyMembers` with the options only the integration's entry module sets. */
+export function createMembersMiddleware(
+  options: MembersOptions,
+  internal: InternalMembersOptions,
+): MiddlewareHandler {
   const config = resolveOptions(options);
 
   return async (context, next) => {
@@ -170,7 +187,7 @@ export function foxyMembers(options: MembersOptions): MiddlewareHandler {
 
     if (context.isPrerendered) {
       if (rules.length === 0) return next();
-      warnPrerendered(context.url.pathname);
+      if (!internal.quietPrerender) warnPrerendered(context.url.pathname);
       return respond(context, config, "signin");
     }
 
