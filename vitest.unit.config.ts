@@ -12,6 +12,10 @@ export default getViteConfig({
       "virtual:@foxy.io/astro/config": fileURLToPath(
         new URL("./test/virtual-config.ts", import.meta.url),
       ),
+      // The integration provides this one when its `members` option is set.
+      "virtual:@foxy.io/astro/members": fileURLToPath(
+        new URL("./test/virtual-members.ts", import.meta.url),
+      ),
       // `// @vitest-environment happy-dom-ssr` loads this file.
       "vitest-environment-happy-dom-ssr": fileURLToPath(
         new URL("./test/happy-dom-ssr.ts", import.meta.url),

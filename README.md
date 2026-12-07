@@ -28,6 +28,10 @@ export default defineConfig({
 
 Your Foxy store's `foxycart.com` domain or custom domain, as a bare domain: no protocol, path, port or trailing slash, e.g. `mystore.foxycart.com` or `cart.example.com`.
 
+### `members`
+
+Protects pages on the server and registers the members middleware for you. It takes the middleware's options, except `base` and `fetch`. See [Members middleware](#members-middleware).
+
 ## Foxy's loader
 
 The integration loads Foxy's loader on every page, so don't add Foxy's loader snippet to your layouts.
@@ -438,6 +442,36 @@ if (client.isSignedIn()) {
 
 The middleware protects pages on the server. Use it for anything private: `<Show>` only hides content in the browser. It uses the store you set in the integration's `store` option.
 
+Set it up with the integration's `members` option:
+
+```js
+// astro.config.mjs
+import { defineConfig } from "astro/config";
+import foxy from "@foxy.io/astro";
+
+export default defineConfig({
+  integrations: [
+    foxy({
+      store: "mystore.foxycart.com",
+      members: {
+        signInUrl: "/sign-in",
+        deniedUrl: "/upgrade",
+        rules: [
+          // The first rule that matches decides, so the most specific goes first.
+          { paths: ["/members/gold/*"], activeSubscription: { code: "gold" } },
+          { paths: ["/members/*"] },
+          { paths: ["/pro/*"], attribute: { name: "plan", value: "pro" } },
+        ],
+      },
+    }),
+  ],
+});
+```
+
+The integration registers the middleware to run before your own, gives it Astro's configured `base`, and checks the options when Astro starts, so a bad rule or URL fails `astro dev` and `astro build` with a clear message. `members` takes every option below except `base` and `fetch`. The type is `FoxyMembersOptions`, exported from `@foxy.io/astro`.
+
+Alternatively, register the middleware yourself in `src/middleware.ts`. Do this when you need `fetch`, or to combine it with your own middleware with Astro's `sequence`:
+
 ```ts
 // src/middleware.ts
 import { foxyMembers } from "@foxy.io/astro/server";
@@ -445,14 +479,11 @@ import { foxyMembers } from "@foxy.io/astro/server";
 export const onRequest = foxyMembers({
   signInUrl: "/sign-in",
   deniedUrl: "/upgrade",
-  rules: [
-    // The first rule that matches decides, so the most specific goes first.
-    { paths: ["/members/gold/*"], activeSubscription: { code: "gold" } },
-    { paths: ["/members/*"] },
-    { paths: ["/pro/*"], attribute: { name: "plan", value: "pro" } },
-  ],
+  rules: [{ paths: ["/members/*"] }],
 });
 ```
+
+Use one or the other. If you set `members` on the integration and also register `foxyMembers`, the middleware runs twice.
 
 Options:
 
@@ -460,7 +491,8 @@ Options:
 - `deniedUrl`: where signed-in visitors who fail a rule go. Default: `signInUrl`.
 - `rules`: a list of `{ paths, activeSubscription?, attribute? }`.
 - `cacheSeconds`: how long Customer API answers are reused per session. Default 60.
-- `base`: the site's `base`. Default: Astro's configured base (`import.meta.env.BASE_URL`), or `/` when that is not available. You usually do not need to pass it. Pass it when your site has a `base` and the default does not reach the middleware in your setup.
+- `base`: the site's `base`. Not an option of the integration's `members`, which always uses Astro's configured base. With `foxyMembers`, the default is Astro's configured base (`import.meta.env.BASE_URL`), or `/` when that is not available. You usually do not need to pass it. Pass it when your site has a `base` and the default does not reach the middleware in your setup.
+- `fetch`: a custom `fetch` for Customer API requests. Only with `foxyMembers`: a function cannot pass from the integration's config to the middleware.
 
 Rule kinds:
 
@@ -500,7 +532,7 @@ const customer = await getCustomer(Astro);
 ---
 ```
 
-Here `members` is a `MembersOptions` object shared with `src/middleware.ts`. If you do not return the response `requireCustomer` gives you, the page renders for everyone.
+Here `members` is the same options object as in your setup, kept in a module both can import, such as `src/members.ts` with `export const members = { signInUrl: "/sign-in", rules: [...] }`. `astro.config.mjs` can import a `.ts` file, because Astro loads the config through Vite. Import it in `astro.config.mjs` for `foxy({ store, members })`, or in `src/middleware.ts` for `foxyMembers(members)`. Type it with `satisfies FoxyMembersOptions` from `@foxy.io/astro`. If you do not return the response `requireCustomer` gives you, the page renders for everyone.
 
 In an endpoint, `requireCustomer` and `getCustomer` cannot set `Cache-Control`: an endpoint has no response object until it builds one. Set `Cache-Control: private, no-store` on the response your endpoint returns.
 
@@ -513,13 +545,6 @@ declare namespace App {
   }
 }
 ```
-
-## Integration follow-up
-
-Not in the package yet:
-
-- A `members` option on the Astro integration, so the integration can pass Astro's `base` to the middleware and set it up for you. For now, register the middleware yourself. The middleware reads Astro's configured `base` by default, so pass `base` only in the case described under Options.
-- A build-time warning for protected pages that are prerendered. Today the middleware logs a warning when it handles such a page.
 
 ## Status
 

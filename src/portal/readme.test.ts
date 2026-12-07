@@ -98,4 +98,13 @@ describe("README setup", () => {
     expect(readme).not.toMatch(/store: (?!"mystore)/);
     expect(readme).not.toContain("members.store");
   });
+
+  it("sets up the members middleware from the integration's members option", () => {
+    expect(readme).toMatch(
+      /foxy\(\{\s+store: "mystore\.foxycart\.com",\s+members: \{/,
+    );
+    expect(readme).toContain("FoxyMembersOptions");
+    expect(readme).toContain("runs twice");
+    expect(readme).not.toContain("Integration follow-up");
+  });
 });

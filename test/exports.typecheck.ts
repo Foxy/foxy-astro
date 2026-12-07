@@ -1,5 +1,5 @@
 // Type-level checks, verified by `npm run check`: each `@ts-expect-error` must have an error under it.
-import foxy from "@foxy.io/astro";
+import foxy, { type FoxyMembersOptions } from "@foxy.io/astro";
 import { AddToCartForm, AddToCartLink } from "@foxy.io/astro/cart";
 import type { ComponentProps } from "astro/types";
 import config from "virtual:@foxy.io/astro/config";
@@ -140,3 +140,39 @@ type FormProps = ComponentProps<typeof AddToCartForm>;
 
 // @ts-expect-error props are camelCase, not Foxy's names.
 ({ name: "Mug", price: 10, quantity_min: 1 }) satisfies FormProps;
+
+// The `members` option takes the middleware's options, except `base` and `fetch`.
+foxy({
+  store: "mystore.foxycart.com",
+  members: {
+    signInUrl: "/sign-in",
+    deniedUrl: "/upgrade",
+    cacheSeconds: 30,
+    rules: [
+      { paths: ["/members/*"], activeSubscription: { code: "gold" } },
+      { paths: ["/pro/*"], attribute: { name: "plan", value: "pro" } },
+    ],
+  },
+});
+
+// @ts-expect-error `members` needs `signInUrl`.
+foxy({ store: "mystore.foxycart.com", members: { rules: [] } });
+
+// @ts-expect-error `members` needs `rules`.
+foxy({ store: "mystore.foxycart.com", members: { signInUrl: "/sign-in" } });
+
+type Members = FoxyMembersOptions;
+
+({ signInUrl: "/sign-in", rules: [] }) satisfies Members;
+
+// @ts-expect-error the integration passes Astro's `base`.
+({ signInUrl: "/sign-in", rules: [], base: "/shop" }) satisfies Members;
+
+// @ts-expect-error a function cannot cross from the config into the middleware.
+({ signInUrl: "/sign-in", rules: [], fetch }) satisfies Members;
+
+foxy({
+  store: "mystore.foxycart.com",
+  // @ts-expect-error `base` is Astro's, not a members option.
+  members: { signInUrl: "/sign-in", rules: [], base: "/shop" },
+});
