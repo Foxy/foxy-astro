@@ -281,6 +281,57 @@
 
 :where(
   .foxy-portal:not([data-foxy-unstyled])
+    .foxy-subscription-status:not([data-foxy-unstyled] *)
+),
+:where(
+  .foxy-portal:not([data-foxy-unstyled])
+    .foxy-subscription-frequency:not([data-foxy-unstyled] *)
+),
+:where(
+  .foxy-portal:not([data-foxy-unstyled])
+    .foxy-subscription-next:not([data-foxy-unstyled] *)
+),
+:where(
+  .foxy-portal:not([data-foxy-unstyled])
+    .foxy-subscription-total:not([data-foxy-unstyled] *)
+),
+:where(
+  .foxy-portal:not([data-foxy-unstyled])
+    .foxy-subscription-actions:not([data-foxy-unstyled] *)
+) {
+  /* The row's own gap sets the rhythm, not the browser's paragraph margins. */
+  margin: 0;
+}
+
+:where(
+  .foxy-portal:not([data-foxy-unstyled])
+    .foxy-subscription-term:not([data-foxy-unstyled] *)
+),
+:where(
+  .foxy-portal:not([data-foxy-unstyled])
+    .foxy-summary-email:not([data-foxy-unstyled] *)
+) {
+  color: var(--foxy-color-muted, #4b5563);
+}
+
+:where(
+  .foxy-portal:not([data-foxy-unstyled])
+    .foxy-summary-name:not([data-foxy-unstyled] *)
+) {
+  color: var(--foxy-color-text, #1f2937);
+}
+
+/* The remove form is a grid like every form; keep its button as wide as its text. */
+:where(
+  .foxy-portal:not([data-foxy-unstyled])
+    .foxy-form[data-foxy-form="remove"]
+    > .foxy-button:not([data-foxy-unstyled] *)
+) {
+  justify-self: start;
+}
+
+:where(
+  .foxy-portal:not([data-foxy-unstyled])
     .foxy-card-frame:not([data-foxy-unstyled] *)
 ) {
   display: block;

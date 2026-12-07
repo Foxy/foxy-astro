@@ -190,4 +190,53 @@ describe("styles.css", () => {
     expect(error.body).toMatch(/border-inline-start/);
     expect(bare).toMatch(/\.foxy-error[^{]*\)::before\s*\{[^}]*content:/);
   });
+
+  describe("rows and the payment method", () => {
+    const rule = (needle: string) =>
+      rules.filter((r) => r.selector.includes(needle));
+    const value = (needle: string, name: string) =>
+      rule(needle)
+        .flatMap((r) => declarations(r.body))
+        .find(([n]) => n === name)?.[1];
+
+    it.each([
+      "foxy-subscription-status",
+      "foxy-subscription-frequency",
+      "foxy-subscription-next",
+      "foxy-subscription-total",
+      "foxy-subscription-actions",
+    ])(
+      "gives .%s no browser margin, so the row's gap sets the rhythm",
+      (cls) => {
+        expect(value(`.${cls}`, "margin")).toBe("0");
+      },
+    );
+
+    it("keeps the row's gap on the space token", () => {
+      expect(value(".foxy-list-item", "gap")).toContain("--foxy-space");
+    });
+
+    it("mutes the term and the email", () => {
+      expect(value(".foxy-subscription-term", "color")).toContain(
+        "--foxy-color-muted",
+      );
+      expect(value(".foxy-summary-email", "color")).toContain(
+        "--foxy-color-muted",
+      );
+    });
+
+    it("sizes Remove card to its text, like Update card, instead of stretching it", () => {
+      const remove = rules.filter(
+        (r) =>
+          r.selector.includes('[data-foxy-form="remove"]') &&
+          r.selector.includes(".foxy-button"),
+      );
+      expect(remove.length).toBeGreaterThan(0);
+      expect(
+        remove
+          .flatMap((r) => declarations(r.body))
+          .map(([n, v]) => `${n}: ${v}`),
+      ).toContain("justify-self: start");
+    });
+  });
 });

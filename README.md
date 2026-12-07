@@ -548,7 +548,9 @@ declare namespace App {
 
 ## Status
 
-The components are tested with unit tests and against a development store's API. These flows are not yet verified in a real browser: the captcha, saving a card, and arriving from another site. The default styles have not been checked visually.
+Checked in Chrome against a development store's API: sign-in (including a temporary password), sign-up with an hCaptcha check (test keys) and a required terms checkbox, an email already in use, sign-out, the profile, order history, the subscription list, removing a card, the members middleware (both setups), and arriving from another site. The default styles were checked at desktop and phone widths.
+
+Not yet verified: saving a card (the hosted card form's tokens cannot be used with a development store), a successful subscription change as the customer sees it, and browsers other than Chrome.
 
 ## License
 

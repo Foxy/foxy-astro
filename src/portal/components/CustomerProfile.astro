@@ -36,8 +36,8 @@ const id = `foxy-profile-${crypto.randomUUID().slice(0, 8)}`;
         {l.profileTitle}
       </h2>
       <p class="foxy-summary">
-        <strong data-foxy="summary-name"></strong>
-        <span data-foxy="summary-email"></span>
+        <strong class="foxy-summary-name" data-foxy="summary-name"></strong>{" "}
+        <span class="foxy-summary-email" data-foxy="summary-email"></span>
       </p>
       <form class="foxy-form" data-foxy-form="profile" method="post" novalidate>
         <div class="foxy-field">
