@@ -157,3 +157,111 @@ describe("the members option", () => {
     ).toThrow(/signInUrl/);
   });
 });
+
+const logger = () => ({ warn: vi.fn() });
+
+describe("the build warning for prerendered pages", () => {
+  const options: FoxyMembersOptions = {
+    signInUrl: "/sign-in",
+    rules: [{ paths: ["/members", "/members/*"] }],
+  };
+
+  function warnings(
+    pages: string[],
+    members: FoxyMembersOptions = options,
+    base = "/",
+  ): string[] {
+    const log = logger();
+    setUpMembers(members, base)!.warnAboutPrerenderedPages(
+      pages.map((pathname) => ({ pathname })),
+      log,
+    );
+    return log.warn.mock.calls.map(([message]) => message as string);
+  }
+
+  it("names each covered page once, with the fix", () => {
+    const [message, ...rest] = warnings([
+      "",
+      "about/",
+      "members/",
+      "members/gold/",
+    ]);
+    expect(rest).toEqual([]);
+    expect(message).toContain("/members/");
+    expect(message).toContain("/members/gold/");
+    expect(message).not.toContain("/about");
+    expect(message).toContain("export const prerender = false");
+    expect(message).toContain('output: "server"');
+  });
+
+  it("stays quiet when no page is covered", () => {
+    expect(warnings(["", "about/", "blog/post/"])).toEqual([]);
+  });
+
+  it("never counts the sign-in or denied page", () => {
+    const members = {
+      signInUrl: "/sign-in",
+      deniedUrl: "/upgrade",
+      rules: [{ paths: ["/*"] }],
+    };
+    const [message] = warnings(["sign-in/", "upgrade/", "about/"], members);
+    expect(message).toContain("/about/");
+    expect(message).not.toContain("/sign-in");
+    expect(message).not.toContain("/upgrade");
+  });
+
+  it("handles the index page", () => {
+    const members = { signInUrl: "/sign-in", rules: [{ paths: ["/"] }] };
+    const [message] = warnings(["", "about/"], members);
+    expect(message).toMatch(/^ {2}\/$/m);
+    expect(message).not.toContain("/about");
+  });
+
+  it("writes a flat file page by its URL", () => {
+    const [message] = warnings(["members.html", "members/index.html"]);
+    expect(message).toContain("/members.html");
+  });
+
+  it("honours the site's base", () => {
+    const members = {
+      signInUrl: "/shop/sign-in",
+      rules: [{ paths: ["/members/*"] }],
+    };
+    const [message] = warnings(
+      ["members/x/", "shop/members/y/", "sign-in/"],
+      members,
+      "/shop",
+    );
+    expect(message).toContain("members/x/");
+    expect(message).toContain("members/y/");
+    expect(message).not.toContain("/sign-in/");
+  });
+
+  it("is not called for a site without the option", () => {
+    expect(setUpMembers(undefined, "/")).toBeUndefined();
+  });
+
+  it("runs from the integration's build hook, only with the option", () => {
+    const withMembers = runSetup({
+      store: "shop.example.com",
+      members: options,
+    });
+    const log = logger();
+    (withMembers.integration.hooks["astro:build:done"] as unknown as Hook)({
+      pages: [{ pathname: "members/" }],
+      logger: log,
+    });
+    expect(log.warn).toHaveBeenCalledTimes(1);
+
+    const without = runSetup({ store: "shop.example.com" });
+    const quiet = logger();
+    (
+      without.integration.hooks["astro:build:done"] as unknown as
+        Hook | undefined
+    )?.({
+      pages: [{ pathname: "members/" }],
+      logger: quiet,
+    });
+    expect(quiet.warn).not.toHaveBeenCalled();
+  });
+});

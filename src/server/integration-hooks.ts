@@ -1,5 +1,6 @@
+import type { AstroIntegrationLogger } from "astro";
 import type { MembersOptions } from "./members";
-import { resolveRules } from "./members-rules";
+import { findRules, requestPaths, resolveRules } from "./members-rules";
 
 /**
  * The `members` option of the integration: the options of `foxyMembers`, except
@@ -21,6 +22,11 @@ export interface MembersSetup {
     resolveId: (id: string) => string | undefined;
     load: (id: string) => string | undefined;
   };
+  /** Logs one warning for the prerendered pages a rule covers. */
+  warnAboutPrerenderedPages: (
+    pages: ReadonlyArray<{ pathname: string }>,
+    logger: Pick<AstroIntegrationLogger, "warn">,
+  ) => void;
 }
 
 /**
@@ -42,7 +48,7 @@ export function setUpMembers(
   const options = members as FoxyMembersOptions;
   // Throws on a bad option. The middleware validates the same options again
   // when it starts, which cannot fail.
-  resolveRules({ ...options, base });
+  const rules = resolveRules({ ...options, base });
   const source = `export default ${JSON.stringify({ ...options, base })};`;
 
   return {
@@ -51,6 +57,26 @@ export function setUpMembers(
       name: "@foxy.io/astro:members",
       resolveId: (id) => (id === MEMBERS_VIRTUAL_ID ? RESOLVED_ID : undefined),
       load: (id) => (id === RESOLVED_ID ? source : undefined),
+    },
+    warnAboutPrerenderedPages(pages, logger) {
+      const covered: string[] = [];
+      for (const { pathname } of pages) {
+        // The same check the middleware makes for a request to the page.
+        const url = new URL(`/${pathname}`, "https://site.invalid");
+        let paths: string[];
+        try {
+          paths = requestPaths(url, url, rules.base);
+        } catch {
+          continue; // The middleware answers such a path with 400.
+        }
+        if (findRules(rules, paths, url).length > 0) covered.push(url.pathname);
+      }
+      if (covered.length === 0) return;
+      logger.warn(
+        `Foxy members: ${covered.length === 1 ? "this page matches" : "these pages match"} a members rule but ${covered.length === 1 ? "is" : "are"} prerendered. A prerendered page cannot check the visitor, so it redirects everyone to sign-in:\n` +
+          covered.map((path) => `  ${path}`).join("\n") +
+          `\nAdd "export const prerender = false" to ${covered.length === 1 ? "the page" : "each page"}, or set output: "server" in your Astro config.`,
+      );
     },
   };
 }

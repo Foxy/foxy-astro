@@ -18,6 +18,7 @@ export interface FoxyOptions {
    * `@foxy.io/astro/server`, except `base` (Astro's `base` setting is used) and
    * `fetch`, and registers that middleware for you. See "Members middleware" in the
    * README. Do not also register `foxyMembers` yourself: it would run twice.
+   * At build time, it warns about prerendered pages that a rule covers.
    */
   members?: FoxyMembersOptions;
 }
@@ -60,6 +61,9 @@ export default function foxy(options: FoxyOptions): AstroIntegration {
             ],
           },
         });
+      },
+      "astro:build:done": ({ pages, logger }) => {
+        members?.warnAboutPrerenderedPages(pages, logger);
       },
     },
   };
