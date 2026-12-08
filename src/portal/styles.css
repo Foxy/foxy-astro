@@ -4,7 +4,8 @@
  * Every selector is wrapped in :where(), so none adds specificity and a
  * site's own CSS wins without !important. A component with the `unstyled`
  * prop carries data-foxy-unstyled and gets none of the look below; only the
- * rules that keep it working (hidden content, the cloak) still apply.
+ * rules that keep it working (hidden content, the cloak, and the Show and
+ * SignOutButton wrappers staying out of the layout) still apply.
  *
  * Tokens are registered custom properties. A value set anywhere in the
  * cascade (for example on :root, or on a wrapper) overrides the default. The
@@ -73,13 +74,15 @@
   initial-value: system-ui, sans-serif;
 }
 
-/* Layout of the components' own elements. */
-:where(
-  foxy-astro-show:not([data-foxy-unstyled]):not([data-foxy-unstyled] *),
-  foxy-astro-sign-out:not([data-foxy-unstyled]):not([data-foxy-unstyled] *)
-) {
+/*
+ * The Show and SignOutButton wrappers must not affect layout, so this applies
+ * with or without `unstyled`.
+ */
+:where(foxy-astro-show, foxy-astro-sign-out) {
   display: contents;
 }
+
+/* Layout of the components' own elements. */
 
 :where(
   foxy-astro-sign-in:not([data-foxy-unstyled]):not([data-foxy-unstyled] *),

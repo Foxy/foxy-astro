@@ -668,7 +668,7 @@ Class hooks:
 
 Errors have a left bar and a warning sign as well as the danger colour, so they do not rely on colour alone. The stylesheet turns off its transitions when the visitor prefers reduced motion, and keyboard focus is always outlined.
 
-The `unstyled` prop adds `data-foxy-unstyled` to the component and leaves the default look off it. `Show` and `SignOutButton` have no visual styling, so on them the prop only passes `unstyled` on to the components inside. Everything inside an unstyled component stays unstyled, even when it sits inside another, styled component such as `<Show>`. The same holds the other way round: components inside an unstyled `<Show>` are unstyled too. The rules that keep the component working stay: hiding content before it is ready, and `[hidden]`.
+The `unstyled` prop adds `data-foxy-unstyled` to the component and leaves the default look off it. `Show` and `SignOutButton` have no visual styling, so on them the prop only passes `unstyled` on to the components inside. Everything inside an unstyled component stays unstyled, even when it sits inside another, styled component such as `<Show>`. The same holds the other way round: components inside an unstyled `<Show>` are unstyled too. The rules that keep the component working stay: hiding content before it is ready, `[hidden]`, and `display: contents` on `Show` and `SignOutButton` so they stay out of the layout.
 
 ```astro
 <SignInForm unstyled class="my-sign-in" />

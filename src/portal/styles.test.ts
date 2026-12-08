@@ -143,14 +143,35 @@ describe("styles.css", () => {
   it("leaves an unstyled component alone, except for what keeps it working", () => {
     for (const rule of rules) {
       if (rule.selector.includes(":not([data-foxy-unstyled])")) continue;
-      // A rule that skips the exclusion may only hide things.
+      // A rule that skips the exclusion may only hide things, or keep the
+      // Show and SignOutButton wrappers out of the layout.
+      const wrappers =
+        /^:where\(\s*foxy-astro-show,\s*foxy-astro-sign-out\s*\)$/.test(
+          rule.selector,
+        );
       for (const [name, value] of declarations(rule.body)) {
         const hides =
           (name === "display" && value === "none !important") ||
           (name === "visibility" && value === "hidden");
-        expect(hides, `${rule.selector} { ${name}: ${value} }`).toBe(true);
+        const contents = wrappers && name === "display" && value === "contents";
+        expect(
+          hides || contents,
+          `${rule.selector} { ${name}: ${value} }`,
+        ).toBe(true);
       }
     }
+  });
+
+  it("keeps Show and SignOutButton out of the layout with or without unstyled", () => {
+    const contents = rules.filter((r) =>
+      declarations(r.body).some(
+        ([n, v]) => n === "display" && v === "contents",
+      ),
+    );
+    expect(contents).toHaveLength(1);
+    expect(contents[0].selector).not.toContain("data-foxy-unstyled");
+    expect(contents[0].selector).toContain("foxy-astro-show");
+    expect(contents[0].selector).toContain("foxy-astro-sign-out");
   });
 
   it("keeps hidden elements hidden after every display rule", () => {
