@@ -160,6 +160,8 @@ import { SignInForm } from "@foxy.io/astro/portal";
 <SignInForm redirect="/account" />
 ```
 
+The store needs the customer portal enabled, your site's origin in its allowed origins for the portal, and HTTPS, as [Install and set up](docs/portal.md#install-and-set-up) explains.
+
 Components:
 
 - `SignInForm`: signs a customer in, with a "forgot password" step.
