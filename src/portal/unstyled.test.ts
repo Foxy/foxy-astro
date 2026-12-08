@@ -69,12 +69,12 @@ describe("class hooks", () => {
     const [, component, , props] = find("SignInForm");
     const content = await render(component, props);
     expect(
-      content.querySelector(".foxy-field-error.foxy-error"),
+      content.querySelector("p[data-foxy$='-error'].foxy-error"),
     ).not.toBeNull();
     expect(
-      content.querySelector(".foxy-field-error:not(.foxy-error)"),
+      content.querySelector("p[data-foxy$='-error']:not(.foxy-error)"),
     ).toBeNull();
-    expect(content.querySelector("h2.foxy-title.foxy-heading")).not.toBeNull();
+    expect(content.querySelector("h2.foxy-heading")).not.toBeNull();
   });
 
   it("makes submit buttons primary and other buttons foxy-button--secondary", async () => {

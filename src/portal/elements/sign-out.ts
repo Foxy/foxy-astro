@@ -22,7 +22,6 @@ export class FoxySignOut extends FoxyElement {
     if (this.querySelector("button")) return;
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "foxy-button foxy-button--secondary";
     button.textContent = this.labels.signOut;
     this.append(button);
   }

@@ -288,7 +288,8 @@ describe("styles.css", () => {
     });
   });
 
-  it("only styles classes a component renders", () => {
+  /** Every class a component renders, in markup or at runtime. */
+  function renderedClasses(): Set<string> {
     const dir = resolve(import.meta.dirname, "components");
     const rendered = new Set<string>();
     const add = (text: string) =>
@@ -318,8 +319,12 @@ describe("styles.css", () => {
         }
       }
     }
-    expect(rendered.has("foxy-input")).toBe(true);
-    const styled = new Set(
+    return rendered;
+  }
+
+  /** Every foxy- class some selector in the stylesheet uses. */
+  function styledClasses(): Set<string> {
+    return new Set(
       rules.flatMap((r) =>
         [
           ...r.selector
@@ -328,9 +333,23 @@ describe("styles.css", () => {
         ].map((m) => m[1]),
       ),
     );
+  }
+
+  it("only styles classes a component renders", () => {
+    const rendered = renderedClasses();
+    expect(rendered.has("foxy-input")).toBe(true);
+    const styled = styledClasses();
     expect(styled.size).toBeGreaterThan(10);
     for (const cls of styled) {
       expect(rendered.has(cls), cls).toBe(true);
     }
+  });
+
+  it("styles every foxy- class a component renders", () => {
+    const styled = styledClasses();
+    const unstyled = [...renderedClasses()]
+      .filter((c) => c.startsWith("foxy-") && !styled.has(c))
+      .sort();
+    expect(unstyled).toEqual([]);
   });
 });
