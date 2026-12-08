@@ -201,12 +201,6 @@ export default defineConfig({
 
 The options, rule kinds and caveats are in the [members middleware guide](docs/members.md).
 
-## Status
-
-Checked in Chrome against a development store's API: sign-in (including a temporary password), sign-up with an hCaptcha check (test keys) and a required terms checkbox, an email already in use, sign-out, the profile, order history, the subscription list, removing a card, the members middleware (both setups), and arriving from another site. The default styles were checked at desktop and phone widths.
-
-Not yet verified: saving a card (the hosted card form's tokens cannot be used with a development store), a successful subscription change as the customer sees it, and browsers other than Chrome.
-
 ## License
 
 MIT
