@@ -312,7 +312,9 @@ describe("SubscriptionList markup", () => {
     }
     const form = $<HTMLTemplateElement>(element, "edit-form");
     expect(form.content.querySelector("form")).not.toBeNull();
-    expect($(element, "empty").textContent?.trim()).toBe(L.noSubscriptions);
+    expect($(element, "empty").textContent?.trim()).toBe(
+      "You have no subscriptions yet.",
+    );
   });
 
   it("passes the labels prop to the element", async () => {

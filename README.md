@@ -181,10 +181,28 @@ Store requirements:
 ### How the components work
 
 - They render in the light DOM. Class names start with `foxy-` and tokens start with `--foxy-`, so your CSS can reach every element.
-- Every string can be replaced with the `labels` prop. The keys are in `src/portal/labels.ts`.
-- Every component takes `storage` (`"cookie"` by default, or `"local"`), `labels`, `class` and `unstyled`.
+- The `labels` prop replaces the messages and texts a component writes. The keys are in `src/portal/labels.ts`. The headless components use them only for messages and formatted values. The rest of their text is yours.
+- Every component takes `storage` (`"cookie"` by default, or `"local"`), `labels` and `class`.
+- `unstyled` applies to `SignInForm`, `SignUpForm`, `PaymentMethod`, `Show` and `SignOutButton`. The headless components have no default styles to turn off.
 - The session cookies are readable by JavaScript. This is by design, as in Foxy's own portal. A cross-site scripting hole on your site would expose the session, so set a Content Security Policy. Every component calls the Customer API on your store's domain, so the policy needs `connect-src https://<your store domain>`. SignUpForm and PaymentMethod need more (see below).
 - The session cookies are set for your site's hostname (`Domain=<hostname>`, `Secure`, `SameSite=Lax`), so the browser also sends them to its subdomains. On `localhost` and IP addresses they are host-only.
+
+### Headless components
+
+`<CustomerProfile>`, `<OrderHistory>` and `<SubscriptionList>` render only the markup you put inside them. They add no markup of their own and have no default styles.
+
+You tell a component where to put data and which forms to handle with hooks, which are attributes on your markup:
+
+- `data-foxy="…"` marks a part of the component, such as the list of rows or an input.
+- `data-foxy-field="…"` marks a spot inside a row.
+- `data-foxy-form="…"` marks a form the component handles.
+- `data-foxy-live` marks the element that gets status messages.
+
+Each component's section below has a hook table and a starting example with its accessibility hooks (labels, `aria-describedby` and a live region). Copy the example and restyle it.
+
+- The row template of `OrderHistory` and `SubscriptionList` must hold one element, and must sit outside the rows container. The component empties the container each time it renders, so a template inside it would be removed.
+- `labels` still sets the messages and the formatted values, such as dates, totals and frequencies.
+- The component checks your markup for its required hooks. A problem is reported with a message that names the hook. On a page that is prerendered, and in `astro dev`, the error is thrown: the build fails, or the dev error overlay shows it. On a page rendered on demand in production, the check runs each time the page renders. The error is logged with `console.error` and the page renders anyway, so a broken template does not turn the page into a server error.
 
 ### Components
 
@@ -417,6 +435,7 @@ import { CustomerProfile } from "@foxy.io/astro/portal";
 | `data-foxy-live`                   | no                   | Gets the message when the profile cannot be loaded, a save fails or succeeds, and is emptied otherwise. Use `role="status"` and `aria-live="polite"`.                                                                                           |
 
 - Needs at least one of the two forms. A form needs all of its inputs, and a missing one is reported as an error.
+- The example uses fixed `profile-…` ids. A page with two profiles must give the second one different ids, so that each `for` and `aria-describedby` still points at its own element.
 - Changing the email needs the current password.
 - A save that has started is not cancelled when the element is removed from the page.
 
@@ -579,7 +598,7 @@ import { SubscriptionList } from "@foxy.io/astro/portal";
 
 - Lists up to 300 subscriptions and says so when it cuts the list.
 - Edit (frequency and next payment date) is offered for active subscriptions only, within the store's rules. When the store refuses a change, its message is shown.
-- The edit form needs at least one of the `frequency` and `next-date` controls. With neither, the build fails when the row has an edit button.
+- When the slot has an edit-form template, its form needs at least one of the `frequency` and `next-date` controls. With neither, the check reports an error, whether or not a row has an edit button. A row with an edit button needs the edit-form template. Both errors are reported as described in [Headless components](#headless-components).
 - Near midnight, the component's limits on the next date can be up to one day stricter than the store's.
 - In allowed-days rules, the component accepts Sunday as 0 or 7.
 - Dates are shown as the store's calendar dates.
@@ -603,7 +622,7 @@ import { PaymentMethod } from "@foxy.io/astro/portal";
 
 ### Styling
 
-Import `@foxy.io/astro/portal/styles.css` for the default look. Every selector in it is inside `:where()`, so it adds no specificity, except the warning sign on errors, which is a `::before` rule (specificity of one pseudo-element). Your own CSS wins without `!important`. The one exception is the package's `[hidden]` rules, which use `display: none !important` so that an element the components hide stays hidden whatever your CSS sets.
+Import `@foxy.io/astro/portal/styles.css` for the default look of `SignInForm`, `SignUpForm` and `PaymentMethod`. The headless components (`CustomerProfile`, `OrderHistory`, `SubscriptionList`) have no default styles: style your own markup. Every selector in it is inside `:where()`, so it adds no specificity, except the warning sign on errors, which is a `::before` rule (specificity of one pseudo-element). Your own CSS wins without `!important`. The one exception is the package's `[hidden]` rules, which use `display: none !important` so that an element the components hide stays hidden whatever your CSS sets.
 
 Set a token anywhere that reaches the components, such as `:root`:
 
@@ -642,8 +661,6 @@ Class hooks:
 | `foxy-button`            | Every button. Without a modifier it has the primary look (submit buttons). |
 | `foxy-button--secondary` | Added to `foxy-button` for the other buttons, which get the outlined look. |
 | `foxy-error`             | An error message next to a field.                                          |
-| `foxy-list`              | A list of rows (orders, subscriptions, items).                             |
-| `foxy-list-item`         | A row of such a list.                                                      |
 | `foxy-heading`           | A component heading.                                                       |
 
 Errors have a left bar and a warning sign as well as the danger colour, so they do not rely on colour alone. The stylesheet turns off its transitions when the visitor prefers reduced motion, and keyboard focus is always outlined.

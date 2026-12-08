@@ -204,7 +204,9 @@ describe("OrderHistory markup", () => {
     expect($(element, "rows")).not.toBeNull();
     expect($(element, "rows").children.length).toBe(0);
     expect($(element, "more").hasAttribute("hidden")).toBe(true);
-    expect($(element, "empty").textContent?.trim()).toBe(L.noOrders);
+    expect($(element, "empty").textContent?.trim()).toBe(
+      "You have no orders yet.",
+    );
   });
 
   it("passes the labels prop to the element", async () => {
@@ -314,7 +316,9 @@ describe("foxy-astro-orders: listing orders", () => {
     const element = await mountSignedIn();
     expect(rows(element).length).toBe(0);
     expect($(element, "empty").hidden).toBe(false);
-    expect($(element, "empty").textContent?.trim()).toBe(L.noOrders);
+    expect($(element, "empty").textContent?.trim()).toBe(
+      "You have no orders yet.",
+    );
     expect($(element, "more").hidden).toBe(true);
     expect(element.hidden).toBe(false);
   });

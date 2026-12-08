@@ -51,7 +51,6 @@ export const defaultLabels: Record<string, string> = {
   signUpUnavailable: "Sign-up is not available right now.",
 
   // Profile
-  profileTitle: "Your profile",
   firstName: "First name",
   lastName: "Last name",
   saveProfile: "Save changes",
@@ -61,21 +60,13 @@ export const defaultLabels: Record<string, string> = {
   passwordNotChanged:
     "Your password could not be changed. Check the fields and try again.",
   nothingToSave: "There is nothing to change.",
-  emailChangeHint: "To change your email, also enter your current password.",
-  currentPassword: "Current password",
-  changePasswordTitle: "Change password",
   changePassword: "Change password",
 
   // Order history
-  ordersTitle: "Your orders",
-  noOrders: "You have no orders yet.",
-  loadMore: "Load more",
   ordersLoadFailed: "Your orders could not be loaded. Try again.",
   viewReceipt: "View receipt",
 
   // Subscriptions
-  subscriptionsTitle: "Your subscriptions",
-  noSubscriptions: "You have no subscriptions yet.",
   subscriptionsLoadFailed: "Your subscriptions could not be loaded. Try again.",
   subscriptionsTruncated: "Only the first {count} subscriptions are shown.",
   subscriptionActive: "Active",
@@ -83,15 +74,10 @@ export const defaultLabels: Record<string, string> = {
   subscriptionEnds: "Ends on {date}",
   subscriptionPaymentFailed: "Payment failed",
   subscriptionItem: "{quantity} × {name}",
-  subscriptionTotal: "Total",
   frequency: "Frequency",
-  nextPaymentDate: "Next payment date",
   updateBilling: "Update billing",
   cancelSubscription: "Cancel subscription",
   changeItems: "Change items",
-  editSubscription: "Edit",
-  closeEdit: "Close",
-  saveSubscription: "Save changes",
   subscriptionSaved: "Your subscription has been updated.",
   subscriptionNotSaved:
     "Your subscription could not be updated. Check the values and try again.",
