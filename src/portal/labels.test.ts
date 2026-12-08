@@ -26,14 +26,27 @@ const builtAtRuntime = [
   "frequencyYears",
 ];
 
+/**
+ * Whether `text` reads `key` as a label: `labels.key`, `l.key`, `labels["key"]`, or the key as a
+ * string literal that is not an argument or a compared value (`slot("key")`, `hook === "key"`),
+ * such as one a rule function returns. A method, a hook name or a data field of the same name
+ * does not count.
+ */
+function readsLabel(text: string, key: string): boolean {
+  const access = new RegExp(String.raw`\b(?:labels|l)(?:\.|\[\s*["'])${key}\b`);
+  const literal = new RegExp(
+    String.raw`(?<!\(\s*|[!=]==\s*|data-foxy[a-z-]*=)["']${key}["']`,
+  );
+  return access.test(text) || literal.test(text);
+}
+
 describe("defaultLabels", () => {
   it("has no label that nothing uses", () => {
     const text = sources(src)
       .map((file) => readFileSync(file, "utf8"))
       .join("\n");
     const unused = Object.keys(defaultLabels).filter(
-      (key) =>
-        !builtAtRuntime.includes(key) && !new RegExp(`\\b${key}\\b`).test(text),
+      (key) => !builtAtRuntime.includes(key) && !readsLabel(text, key),
     );
     expect(unused).toEqual([]);
   });

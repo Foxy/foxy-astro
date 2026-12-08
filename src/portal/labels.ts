@@ -53,14 +53,12 @@ export const defaultLabels: Record<string, string> = {
   // Profile
   firstName: "First name",
   lastName: "Last name",
-  saveProfile: "Save changes",
   profileSaved: "Your changes have been saved.",
   profileNotSaved:
     "Your changes could not be saved. Check the fields and try again.",
   passwordNotChanged:
     "Your password could not be changed. Check the fields and try again.",
   nothingToSave: "There is nothing to change.",
-  changePassword: "Change password",
 
   // Order history
   ordersLoadFailed: "Your orders could not be loaded. Try again.",
@@ -74,7 +72,6 @@ export const defaultLabels: Record<string, string> = {
   subscriptionEnds: "Ends on {date}",
   subscriptionPaymentFailed: "Payment failed",
   subscriptionItem: "{quantity} × {name}",
-  frequency: "Frequency",
   updateBilling: "Update billing",
   cancelSubscription: "Cancel subscription",
   changeItems: "Change items",
