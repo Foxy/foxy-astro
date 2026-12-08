@@ -33,6 +33,8 @@ const MINIMAL: Record<HeadlessName, string> = {
     '<form data-foxy-form="password"><input data-foxy="current-password"><input data-foxy="new-password"><input data-foxy="confirm-password"></form>',
   SubscriptionList:
     '<ul data-foxy="rows"></ul><template data-foxy="row"><li></li></template>',
+  DefaultAddress:
+    '<form data-foxy-form="address"><input data-foxy="address1"><input data-foxy="country"></form>',
 };
 
 /** Each row: the component's name, the component, the element it renders, its fixture. */
@@ -57,6 +59,7 @@ const MINIMAL_CHILDREN: Record<HeadlessName, string[]> = {
   OrderHistory: ["ul", "template"],
   CustomerProfile: ["form"],
   SubscriptionList: ["ul", "template"],
+  DefaultAddress: ["form"],
 };
 
 /** A hook that the build error names when the slot is empty. */
@@ -64,6 +67,7 @@ const MISSING_HOOK: Record<HeadlessName, string> = {
   OrderHistory: 'data-foxy="rows"',
   CustomerProfile: 'data-foxy-form="profile"',
   SubscriptionList: 'data-foxy="rows"',
+  DefaultAddress: 'data-foxy-form="address"',
 };
 
 async function dom(html: string) {

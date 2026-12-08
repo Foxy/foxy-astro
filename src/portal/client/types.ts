@@ -72,3 +72,18 @@ export interface Customer {
   date_modified: string | null;
   _links: Record<string, { href: string }>;
 }
+
+/** A customer's default billing or shipping address, as returned by `GET /default_billing_address`. */
+export interface Address {
+  first_name: string | null;
+  last_name: string | null;
+  company: string | null;
+  address1: string | null;
+  address2: string | null;
+  city: string | null;
+  region: string | null;
+  postal_code: string | null;
+  /** Two-letter country code. */
+  country: string | null;
+  phone: string | null;
+}

@@ -60,6 +60,15 @@ export const defaultLabels: Record<string, string> = {
     "Your password could not be changed. Check the fields and try again.",
   nothingToSave: "There is nothing to change.",
 
+  // Default addresses
+  addressSaved: "Your address has been saved.",
+  addressNotSaved:
+    "We couldn't save this address. Check the country and try again.",
+  address1Required: "Enter the street address.",
+  countryRequired: "Choose a country.",
+  addressTooLong: "Use at most 100 characters.",
+  addressFieldTooLong: "Use at most 50 characters.",
+
   // Order history
   ordersLoadFailed: "Your orders could not be loaded. Try again.",
   viewReceipt: "View receipt",
