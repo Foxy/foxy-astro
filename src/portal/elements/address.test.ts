@@ -618,3 +618,25 @@ describe("foxy-astro-default-address: country and region selects", () => {
     expect(writes()).toEqual([]);
   });
 });
+
+describe("foxy-astro-default-address: saving right after a country change", () => {
+  it("sends an empty region, not the previous country's, while the new region list loads", async () => {
+    const element = await mountSelects();
+    await vi.waitFor(() =>
+      expect($<HTMLSelectElement>(element, "region-select").value).toBe("TX"),
+    );
+    const answer = fetchMock.getMockImplementation()!;
+    let release!: () => void;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (String(url).includes("/regions")) {
+        await new Promise<void>((resolve) => (release = resolve));
+      }
+      return answer(url, init);
+    });
+    chooseCountry(element, "GB");
+    submit(element);
+    await vi.waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].body).toEqual({ country: "GB", region: "" });
+    release();
+  });
+});

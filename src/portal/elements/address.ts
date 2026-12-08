@@ -41,7 +41,7 @@ interface Helper {
  * the page's HTML; this element fills it in, checks it and sends the
  * changed fields. Nothing is shown when signed out.
  *
- * A country `<select>` is filled with the store's countries. A region
+ * A country `<select>` is filled from `GET /countries`. A region
  * `<select data-foxy="region-select">`, when present, replaces the region
  * text input for countries that have regions.
  */
@@ -278,6 +278,10 @@ export class FoxyDefaultAddress extends FoxyFormElement {
   /** A new country: its region list, and no region chosen. */
   #countryChanged(): void {
     const country = this.field<Control>("country")?.value ?? "";
+    // Cleared now, not when the new list arrives: a save in between must not
+    // send the previous country's region with the new country.
+    const select = this.field<HTMLSelectElement>("region-select");
+    if (select) fillSelect(select, [], "");
     void this.#showRegions(country, "", this.connectionSignal);
   }
 

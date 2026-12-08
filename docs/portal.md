@@ -478,7 +478,7 @@ import { DefaultAddress } from "@foxy.io/astro/portal";
 | --------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `<form data-foxy-form="address">` | yes      | Edits the address. The element sends only the fields that changed.                                                                                                                                            |
 | `data-foxy="address1"`            | yes      | The street address, an `<input>` in the form. It can't be empty.                                                                                                                                              |
-| `data-foxy="country"`             | yes      | The country, in the form. A `<select>` is filled with the countries the store accepts. An `<input>` takes a two-letter country code.                                                                          |
+| `data-foxy="country"`             | yes      | The country, in the form. A `<select>` is filled with the country list from the Customer API. An `<input>` takes a two-letter country code.                                                                   |
 | `data-foxy="first-name"`          | no       | Inputs for the other fields: `first-name`, `last-name`, `company`, `address2`, `city`, `region`, `postal-code` and `phone`. A field without an input is never sent.                                           |
 | `data-foxy="region-select"`       | no       | A `<select>` used instead of the `region` input when the chosen country has regions. The element fills it, shows it and hides the `region` input, or the reverse. Choosing another country clears the region. |
 | `data-foxy="region-select-field"` | no       | Wraps the region select and its label. Hidden and shown in place of the select.                                                                                                                               |
@@ -489,8 +489,8 @@ import { DefaultAddress } from "@foxy.io/astro/portal";
 | `data-foxy-live`                  | no       | Gets the message when the address or the list of countries cannot be loaded, or a save fails or succeeds. Use `role="status"` and `aria-live="polite"`.                                                       |
 
 - Every customer has both default addresses, possibly empty. There is nothing to delete, and an address's name can't be changed.
-- Before sending, the element checks that the street address and country are filled in, that a region is chosen where the store requires one, and the field lengths.
-- When the store refuses a save, the API does not say why, so the element shows one message asking the customer to check the country. The country select only offers countries the store accepts, which avoids the most common refusal.
+- Before sending, the element checks that the street address and country are filled in, that a region is chosen when the country list marks the chosen country as requiring one (only with a country `<select>` and a region select), and the field lengths.
+- When the store refuses a save, the API does not say why, so the element shows one message asking the customer to check the country. The most likely cause is a country the store doesn't ship or bill to.
 - A saved country or region that is not in the store's list is kept as an extra option, so saving other fields does not change it.
 - The example uses fixed `billing-…` ids and `billing` autocomplete tokens. For the shipping address, change both, so that each `for` and `aria-describedby` points at its own element and the browser fills in the right address.
 - A save that has started is not cancelled when the element is removed from the page.
