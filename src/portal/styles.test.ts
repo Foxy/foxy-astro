@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { bare, css, declarations, parse, type Block } from "../../test/css";
 
@@ -129,8 +131,6 @@ describe("styles.css", () => {
       "foxy-button",
       "foxy-button--secondary",
       "foxy-error",
-      "foxy-list",
-      "foxy-list-item",
       "foxy-heading",
     ]) {
       expect(
@@ -191,38 +191,13 @@ describe("styles.css", () => {
     expect(bare).toMatch(/\.foxy-error[^{]*\)::before\s*\{[^}]*content:/);
   });
 
-  describe("rows and the payment method", () => {
-    const rule = (needle: string) =>
-      rules.filter((r) => r.selector.includes(needle));
-    const value = (needle: string, name: string) =>
-      rule(needle)
+  describe("the payment method", () => {
+    it("keeps the form's gap on the space token", () => {
+      const gap = rules
+        .filter((r) => r.selector.includes(".foxy-form"))
         .flatMap((r) => declarations(r.body))
-        .find(([n]) => n === name)?.[1];
-
-    it.each([
-      "foxy-subscription-status",
-      "foxy-subscription-frequency",
-      "foxy-subscription-next",
-      "foxy-subscription-total",
-      "foxy-subscription-actions",
-    ])(
-      "gives .%s no browser margin, so the row's gap sets the rhythm",
-      (cls) => {
-        expect(value(`.${cls}`, "margin")).toBe("0");
-      },
-    );
-
-    it("keeps the row's gap on the space token", () => {
-      expect(value(".foxy-list-item", "gap")).toContain("--foxy-space");
-    });
-
-    it("mutes the term and the email", () => {
-      expect(value(".foxy-subscription-term", "color")).toContain(
-        "--foxy-color-muted",
-      );
-      expect(value(".foxy-summary-email", "color")).toContain(
-        "--foxy-color-muted",
-      );
+        .find(([n]) => n === "gap")?.[1];
+      expect(gap).toContain("--foxy-space");
     });
 
     it("sizes Remove card to its text, like Update card, instead of stretching it", () => {
@@ -238,5 +213,96 @@ describe("styles.css", () => {
           .map(([n, v]) => `${n}: ${v}`),
       ).toContain("justify-self: start");
     });
+  });
+
+  describe("headless components", () => {
+    const CLOAK_AND_HIDDEN = (selector: string) =>
+      selector.includes("[hidden]") || selector.includes("[data-foxy-cloak]");
+    const HEADLESS = [
+      "foxy-astro-profile",
+      "foxy-astro-orders",
+      "foxy-astro-subscriptions",
+    ];
+
+    it("styles none of the headless components", () => {
+      for (const rule of rules.filter((r) => !CLOAK_AND_HIDDEN(r.selector))) {
+        for (const tag of HEADLESS) {
+          expect(rule.selector, tag).not.toContain(tag);
+        }
+      }
+    });
+
+    it("keeps the cloak and [hidden] rules for every component", () => {
+      const cloak = rules.filter((r) => r.selector.includes("[data-foxy-cloak]"));
+      expect(cloak).toHaveLength(1);
+      for (const tag of [
+        "foxy-astro-show",
+        "foxy-astro-sign-out",
+        "foxy-astro-sign-in",
+        "foxy-astro-sign-up",
+        ...HEADLESS,
+        "foxy-astro-payment-method",
+      ]) {
+        expect(cloak[0].selector, tag).toContain(`${tag}[data-foxy-cloak]`);
+      }
+      const hidden = rules.filter((r) => r.selector.includes("[hidden]"));
+      expect(hidden).toHaveLength(2);
+      for (const rule of hidden) {
+        for (const tag of HEADLESS) {
+          expect(rule.selector, tag).toContain(tag);
+        }
+      }
+    });
+
+    it("gives Show and SignOutButton only display: contents", () => {
+      const own = rules.filter(
+        (r) =>
+          !CLOAK_AND_HIDDEN(r.selector) &&
+          /foxy-astro-(show|sign-out)/.test(r.selector),
+      );
+      expect(own).toHaveLength(1);
+      expect(declarations(own[0].body)).toEqual([["display", "contents"]]);
+    });
+  });
+
+  it("only styles classes a component renders", () => {
+    const dir = resolve(import.meta.dirname, "components");
+    const rendered = new Set<string>();
+    const add = (text: string) =>
+      text.split(/\s+/).filter(Boolean).forEach((c) => rendered.add(c));
+    for (const file of readdirSync(dir).filter((f) => f.endsWith(".astro"))) {
+      const source = readFileSync(resolve(dir, file), "utf8");
+      for (const [, value] of source.matchAll(/\sclass="([^"]*)"/g)) add(value);
+      for (const [, list] of source.matchAll(/class:list=\{\[([^\]]*)\]\}/g)) {
+        for (const [, literal] of list.matchAll(/"([^"]*)"/g)) add(literal);
+      }
+    }
+    // Classes an element or the card embed adds at runtime count as rendered.
+    for (const sub of ["elements", "client"]) {
+      const subdir = resolve(import.meta.dirname, sub);
+      for (const file of readdirSync(subdir).filter(
+        (f) => f.endsWith(".ts") && !f.endsWith(".test.ts"),
+      )) {
+        const source = readFileSync(resolve(subdir, file), "utf8");
+        for (const [, value] of source.matchAll(/className\s*=\s*"([^"]*)"/g)) {
+          add(value);
+        }
+        for (const [, args] of source.matchAll(/classList\.add\(([^)]*)\)/g)) {
+          for (const [, literal] of args.matchAll(/"([^"]*)"/g)) add(literal);
+        }
+      }
+    }
+    expect(rendered.has("foxy-input")).toBe(true);
+    const styled = new Set(
+      rules.flatMap((r) =>
+        [...r.selector.replace(/\[[^\]]*\]/g, "").matchAll(/\.(foxy-[a-z-]+)/g)].map(
+          (m) => m[1],
+        ),
+      ),
+    );
+    expect(styled.size).toBeGreaterThan(10);
+    for (const cls of styled) {
+      expect(rendered.has(cls), cls).toBe(true);
+    }
   });
 });

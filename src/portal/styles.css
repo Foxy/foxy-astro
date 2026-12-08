@@ -84,11 +84,6 @@
 :where(
   foxy-astro-sign-in:not([data-foxy-unstyled]):not([data-foxy-unstyled] *),
   foxy-astro-sign-up:not([data-foxy-unstyled]):not([data-foxy-unstyled] *),
-  foxy-astro-profile:not([data-foxy-unstyled]):not([data-foxy-unstyled] *),
-  foxy-astro-orders:not([data-foxy-unstyled]):not([data-foxy-unstyled] *),
-  foxy-astro-subscriptions:not([data-foxy-unstyled]):not(
-      [data-foxy-unstyled] *
-    ),
   foxy-astro-payment-method:not([data-foxy-unstyled]):not(
       [data-foxy-unstyled] *
     )
@@ -227,10 +222,6 @@
   .foxy-portal:not([data-foxy-unstyled]) .foxy-hint:not([data-foxy-unstyled] *)
 ),
 :where(
-  .foxy-portal:not([data-foxy-unstyled])
-    .foxy-summary:not([data-foxy-unstyled] *)
-),
-:where(
   .foxy-portal:not([data-foxy-unstyled]) .foxy-empty:not([data-foxy-unstyled] *)
 ) {
   margin: 0;
@@ -255,70 +246,6 @@
   .foxy-portal:not([data-foxy-unstyled]) .foxy-error:not([data-foxy-unstyled] *)
 )::before {
   content: "\26A0\FE0E\00A0";
-}
-
-:where(
-  .foxy-portal:not([data-foxy-unstyled]) .foxy-list:not([data-foxy-unstyled] *)
-) {
-  display: grid;
-  gap: var(--foxy-space, 16px);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-:where(
-  .foxy-portal:not([data-foxy-unstyled])
-    .foxy-list-item:not([data-foxy-unstyled] *)
-) {
-  display: grid;
-  gap: calc(var(--foxy-space, 16px) / 2);
-  padding: var(--foxy-space, 16px);
-  border: 1px solid var(--foxy-color-border, #6b7280);
-  border-radius: var(--foxy-radius, 6px);
-  background: var(--foxy-color-surface, #ffffff);
-}
-
-:where(
-  .foxy-portal:not([data-foxy-unstyled])
-    .foxy-subscription-status:not([data-foxy-unstyled] *)
-),
-:where(
-  .foxy-portal:not([data-foxy-unstyled])
-    .foxy-subscription-frequency:not([data-foxy-unstyled] *)
-),
-:where(
-  .foxy-portal:not([data-foxy-unstyled])
-    .foxy-subscription-next:not([data-foxy-unstyled] *)
-),
-:where(
-  .foxy-portal:not([data-foxy-unstyled])
-    .foxy-subscription-total:not([data-foxy-unstyled] *)
-),
-:where(
-  .foxy-portal:not([data-foxy-unstyled])
-    .foxy-subscription-actions:not([data-foxy-unstyled] *)
-) {
-  /* The row's own gap sets the rhythm, not the browser's paragraph margins. */
-  margin: 0;
-}
-
-:where(
-  .foxy-portal:not([data-foxy-unstyled])
-    .foxy-subscription-term:not([data-foxy-unstyled] *)
-),
-:where(
-  .foxy-portal:not([data-foxy-unstyled])
-    .foxy-summary-email:not([data-foxy-unstyled] *)
-) {
-  color: var(--foxy-color-muted, #4b5563);
-}
-
-:where(
-  .foxy-portal:not([data-foxy-unstyled])
-    .foxy-summary-name:not([data-foxy-unstyled] *)
-) {
-  color: var(--foxy-color-text, #1f2937);
 }
 
 /* The remove form is a grid like every form; keep its button as wide as its text. */

@@ -18,6 +18,13 @@ const COMPONENTS: [string, Component, string, Record<string, unknown>][] = [
   ["Show", Show, "foxy-astro-show", { when: "signed-in" }],
 ];
 
+/** Show and SignOutButton keep no default look, only what keeps them working. */
+const STYLED = new Set([
+  "foxy-astro-sign-in",
+  "foxy-astro-sign-up",
+  "foxy-astro-payment-method",
+]);
+
 let container: AstroContainer;
 
 async function render(component: Component, props: Record<string, unknown>) {
@@ -36,7 +43,7 @@ beforeAll(async () => {
 describe.each(COMPONENTS)("%s", (_name, component, tag, props) => {
   it("has the default look unless told otherwise", async () => {
     const root = (await render(component, props)).querySelector(tag)!;
-    expect(root.classList.contains("foxy-portal")).toBe(true);
+    expect(root.classList.contains("foxy-portal")).toBe(STYLED.has(tag));
     expect(root.hasAttribute("data-foxy-unstyled")).toBe(false);
   });
 
@@ -51,7 +58,7 @@ describe.each(COMPONENTS)("%s", (_name, component, tag, props) => {
     const content = await render(component, { ...props, class: "mine" });
     const root = content.querySelector(tag)!;
     expect(root.classList.contains("mine")).toBe(true);
-    expect(root.classList.contains("foxy-portal")).toBe(true);
+    expect(root.classList.contains("foxy-portal")).toBe(STYLED.has(tag));
   });
 });
 
@@ -86,6 +93,21 @@ describe("class hooks", () => {
         }
       }
     }
+  });
+});
+
+describe("Show and SignOutButton", () => {
+  it("gives the sign-out button no foxy- classes", async () => {
+    const content = await render(SignOutButton, {});
+    const button = content.querySelector("foxy-astro-sign-out button")!;
+    expect(button.hasAttribute("class")).toBe(false);
+  });
+
+  it("gives Show no foxy- classes of its own", async () => {
+    const root = (await render(Show, { when: "signed-in" })).querySelector(
+      "foxy-astro-show",
+    )!;
+    expect(root.hasAttribute("class")).toBe(false);
   });
 });
 

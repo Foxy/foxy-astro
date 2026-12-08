@@ -27,7 +27,7 @@ const {
 ---
 
 <foxy-astro-sign-out
-  class:list={["foxy-portal", "foxy-sign-out", className]}
+  class={className}
   base={baseFor(config.storeDomain)}
   storage={storage}
   labels={labels ? JSON.stringify(labels) : undefined}
@@ -36,7 +36,7 @@ const {
   data-foxy-cloak
   data-foxy-unstyled={unstyled ? "" : undefined}
 >
-  <button type="button" class="foxy-button foxy-button--secondary">
+  <button type="button">
     <slot>{mergeLabels(labels).signOut}</slot>
   </button>
 </foxy-astro-sign-out>
