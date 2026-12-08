@@ -2,18 +2,18 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { readmeSlot } from "../../test/readme-slot";
+import { exampleSlot } from "../../test/example-slot";
 
 const root = resolve(import.meta.dirname, "../..");
-const readme = readFileSync(resolve(root, "README.md"), "utf8");
+const portalDoc = readFileSync(resolve(root, "docs/portal.md"), "utf8");
 
-/** The README text from the heading `from` up to the heading `to`. */
+/** The portal guide text from the heading `from` up to the heading `to`. */
 function between(from: string, to: string): string {
-  const start = readme.indexOf(from);
-  const end = readme.indexOf(to, start);
+  const start = portalDoc.indexOf(from);
+  const end = portalDoc.indexOf(to, start);
   expect(start, from).toBeGreaterThanOrEqual(0);
   expect(end, to).toBeGreaterThan(start);
-  return readme.slice(start, end);
+  return portalDoc.slice(start, end);
 }
 
 const elementsDir = resolve(import.meta.dirname, "elements");
@@ -26,9 +26,9 @@ const codeThatReadsHooks = [
   .map((file) => readFileSync(file, "utf8"))
   .join("\n");
 
-describe("README hook tables", () => {
+describe("portal guide hook tables", () => {
   it("documents only hooks the code reads", () => {
-    const tables = between("#### CustomerProfile", "#### PaymentMethod");
+    const tables = between("### CustomerProfile", "### PaymentMethod");
     const hooks: string[] = [];
     for (const line of tables.split("\n")) {
       if (!line.startsWith("| `")) continue;
@@ -55,18 +55,18 @@ describe("README hook tables", () => {
   });
 
   it("no longer documents unstyled or the row slot for the headless components", () => {
-    expect(readme).not.toContain('slot="row"');
-    expect(readme).not.toContain("custom-row");
-    const takes = readme
+    expect(portalDoc).not.toContain('slot="row"');
+    expect(portalDoc).not.toContain("custom-row");
+    const takes = portalDoc
       .split("\n")
       .find((line) => line.startsWith("- Every component takes"));
     expect(takes).toBeDefined();
     expect(takes).not.toContain("unstyled");
   });
 
-  it("keeps the README profile example's input attributes", () => {
+  it("keeps the portal guide profile example's input attributes", () => {
     const template = document.createElement("template");
-    template.innerHTML = readmeSlot("CustomerProfile");
+    template.innerHTML = exampleSlot("CustomerProfile");
     const attributes = (hook: string) => {
       const input = template.content.querySelector(
         `input[data-foxy="${hook}"]`,
@@ -122,8 +122,8 @@ describe("README hook tables", () => {
   });
 });
 
-describe("README overview", () => {
+describe("portal guide overview", () => {
   it("has the Headless components section the build errors point to", () => {
-    expect(readme).toContain("\n### Headless components\n");
+    expect(portalDoc).toContain("\n## Headless components\n");
   });
 });

@@ -16,8 +16,8 @@ export interface FoxyOptions {
   /**
    * Protects pages on the server. Takes the options of `foxyMembers` from
    * `@foxy.io/astro/server`, except `base` (Astro's `base` setting is used) and
-   * `fetch`, and registers that middleware for you. See "Members middleware" in the
-   * README. Do not also register `foxyMembers` yourself: it would run twice.
+   * `fetch`, and registers that middleware for you. See the members middleware
+   * guide (docs/members.md). Do not also register `foxyMembers` yourself: it would run twice.
    * At build time, it warns about prerendered pages that a rule covers.
    */
   members?: FoxyMembersOptions;

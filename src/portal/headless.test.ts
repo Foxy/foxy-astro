@@ -7,7 +7,8 @@ import {
   type SlotContext,
 } from "./headless.ts";
 
-const SUFFIX = ' See "Headless components" in the @foxy.io/astro README.';
+const SUFFIX =
+  ' See "Headless components" in the @foxy.io/astro docs (docs/portal.md).';
 
 function ctx(component: HeadlessName): SlotContext {
   return { component, page: "/a" };

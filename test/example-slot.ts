@@ -3,10 +3,11 @@ import { resolve } from "node:path";
 import type { HeadlessName } from "../src/portal/headless";
 
 /**
- * The README example of `component`: the text between its opening tag and its closing tag, as a
- * slot string. The examples live in `test/fixtures/readme`, and a test keeps the README identical.
+ * The docs example of `component` (in `docs/portal.md`): the text between its opening tag and its
+ * closing tag, as a slot string. The examples live in `test/fixtures/readme`, and a test keeps
+ * docs/portal.md identical.
  */
-export function readmeSlot(component: HeadlessName): string {
+export function exampleSlot(component: HeadlessName): string {
   const file = resolve(
     import.meta.dirname,
     "fixtures/readme",

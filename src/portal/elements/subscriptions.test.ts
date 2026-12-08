@@ -13,7 +13,7 @@ import { getClient } from "../client/client";
 import { writeSession } from "../client/cookies";
 import SubscriptionList from "../components/SubscriptionList.astro";
 import { defaultLabels as L } from "../labels";
-import { readmeSlot } from "../../../test/readme-slot";
+import { exampleSlot } from "../../../test/example-slot";
 import { FoxySubscriptions } from "./subscriptions";
 
 // Tuesday, noon UTC.
@@ -123,7 +123,7 @@ async function rendered(
 ) {
   const html = await container.renderToString(SubscriptionList, {
     props: { store: "shop.example.com", ...props },
-    slots: { default: readmeSlot("SubscriptionList"), ...slots },
+    slots: { default: exampleSlot("SubscriptionList"), ...slots },
   });
   const template = document.createElement("template");
   template.innerHTML = html;

@@ -13,7 +13,7 @@ import { getClient } from "../client/client";
 import { writeSession } from "../client/cookies";
 import OrderHistory from "../components/OrderHistory.astro";
 import { defaultLabels as L } from "../labels";
-import { readmeSlot } from "../../../test/readme-slot";
+import { exampleSlot } from "../../../test/example-slot";
 import { FoxyOrders } from "./orders";
 
 const NOW = new Date("2030-01-01T00:00:00.000Z");
@@ -101,7 +101,7 @@ async function rendered(
 ) {
   const html = await container.renderToString(OrderHistory, {
     props: { store: "shop.example.com", ...props },
-    slots: { default: readmeSlot("OrderHistory"), ...slots },
+    slots: { default: exampleSlot("OrderHistory"), ...slots },
   });
   const template = document.createElement("template");
   template.innerHTML = html;

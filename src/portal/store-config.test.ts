@@ -2,7 +2,7 @@
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import type { ComponentProps } from "astro/types";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { readmeSlot } from "../../test/readme-slot";
+import { exampleSlot } from "../../test/example-slot";
 import CustomerProfile from "./components/CustomerProfile.astro";
 import OrderHistory from "./components/OrderHistory.astro";
 import PaymentMethod from "./components/PaymentMethod.astro";
@@ -33,21 +33,21 @@ const COMPONENTS: [
     CustomerProfile,
     "foxy-astro-profile",
     {},
-    readmeSlot("CustomerProfile"),
+    exampleSlot("CustomerProfile"),
   ],
   [
     "OrderHistory",
     OrderHistory,
     "foxy-astro-orders",
     {},
-    readmeSlot("OrderHistory"),
+    exampleSlot("OrderHistory"),
   ],
   [
     "SubscriptionList",
     SubscriptionList,
     "foxy-astro-subscriptions",
     {},
-    readmeSlot("SubscriptionList"),
+    exampleSlot("SubscriptionList"),
   ],
   ["PaymentMethod", PaymentMethod, "foxy-astro-payment-method", {}],
   ["Show", Show, "foxy-astro-show", { when: "signed-in" }],

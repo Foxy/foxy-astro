@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import { beforeAll, describe, expect, it } from "vitest";
 import { runTogether } from "../../test/inline-spacing";
-import { readmeSlot } from "../../test/readme-slot";
+import { exampleSlot } from "../../test/example-slot";
 import NestedOrders from "../../test/fixtures/headless/NestedOrders.astro";
 import CustomerProfileExample from "../../test/fixtures/readme/CustomerProfile.astro";
 import OrderHistoryExample from "../../test/fixtures/readme/OrderHistory.astro";
@@ -17,7 +17,7 @@ import type { HeadlessName } from "./headless";
 type Component = Parameters<AstroContainer["renderToString"]>[0];
 
 const root = resolve(import.meta.dirname, "../..");
-const readme = readFileSync(resolve(root, "README.md"), "utf8");
+const portalDoc = readFileSync(resolve(root, "docs/portal.md"), "utf8");
 
 let container: AstroContainer;
 
@@ -35,7 +35,7 @@ const MINIMAL: Record<HeadlessName, string> = {
     '<ul data-foxy="rows"></ul><template data-foxy="row"><li></li></template>',
 };
 
-/** Each row: the component's name, the component, the element it renders, its README fixture. */
+/** Each row: the component's name, the component, the element it renders, its fixture. */
 const COMPONENTS: [HeadlessName, Component, string, Component][] = [
   [
     "CustomerProfile",
@@ -78,7 +78,7 @@ describe.each(COMPONENTS)("%s", (name, component, tag, example) => {
   ) => dom(await container.renderToString(component, options));
 
   it("puts the site's markup inside the element", async () => {
-    const content = await render({ slots: { default: readmeSlot(name) } });
+    const content = await render({ slots: { default: exampleSlot(name) } });
     const element = content.querySelector(tag)!;
     if (name === "CustomerProfile") {
       expect(
@@ -137,12 +137,12 @@ describe.each(COMPONENTS)("%s", (name, component, tag, example) => {
     expect(runTogether(content)).toEqual([]);
   });
 
-  it(`${name}'s README example is the fixture, unchanged`, () => {
+  it(`${name}'s example in docs/portal.md is the fixture, unchanged`, () => {
     const fixture = readFileSync(
       resolve(root, "test/fixtures/readme", `${name}.astro`),
       "utf8",
     );
-    expect(readme).toContain("```astro\n" + fixture + "```");
+    expect(portalDoc).toContain("```astro\n" + fixture + "```");
   });
 });
 

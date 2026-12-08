@@ -13,7 +13,7 @@ import { getClient } from "../client/client";
 import { writeSession } from "../client/cookies";
 import CustomerProfile from "../components/CustomerProfile.astro";
 import { defaultLabels as L } from "../labels";
-import { readmeSlot } from "../../../test/readme-slot";
+import { exampleSlot } from "../../../test/example-slot";
 import "./profile";
 
 const NOW = new Date("2030-01-01T00:00:00.000Z");
@@ -79,7 +79,7 @@ async function rendered(
 ) {
   const html = await container.renderToString(CustomerProfile, {
     props: { store: "shop.example.com", ...props },
-    slots: { default: readmeSlot("CustomerProfile"), ...slots },
+    slots: { default: exampleSlot("CustomerProfile"), ...slots },
   });
   const template = document.createElement("template");
   template.innerHTML = html;
@@ -228,7 +228,7 @@ describe("CustomerProfile markup", () => {
     expect(form(element, "password")).toBeNull();
   });
 
-  it("wires every label, description and heading of the README example to an element", async () => {
+  it("wires every label, description and heading of the docs example to an element", async () => {
     const element = await rendered();
     const labels = element.querySelectorAll("label");
     expect(labels.length).toBe(7);

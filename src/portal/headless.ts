@@ -20,8 +20,8 @@ export interface SlotContext {
   page: string;
 }
 
-const README_SUFFIX =
-  ' See "Headless components" in the @foxy.io/astro README.';
+const DOCS_SUFFIX =
+  ' See "Headless components" in the @foxy.io/astro docs (docs/portal.md).';
 
 /**
  * Checks a rendered slot for the hooks its component needs. Returns the first problem found, or
@@ -41,7 +41,7 @@ export function checkSlot(
   return problem
     ? new AstroError(
         `@foxy.io/astro: <${context.component}> on page ${context.page}: ${problem.message}`,
-        problem.hint + README_SUFFIX,
+        problem.hint + DOCS_SUFFIX,
       )
     : null;
 }
