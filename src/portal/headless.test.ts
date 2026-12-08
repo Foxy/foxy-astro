@@ -239,6 +239,53 @@ describe("checkSlot", () => {
   });
 });
 
+describe("checkSlot: DefaultAddress", () => {
+  it("accepts a form with address1 and a country select", () => {
+    expect(
+      checkSlot(
+        '<form data-foxy-form="address"><input data-foxy="address1"><select data-foxy="country"></select></form>',
+        ctx("DefaultAddress"),
+      ),
+    ).toBeNull();
+  });
+
+  it("accepts a country input", () => {
+    expect(
+      checkSlot(
+        '<form data-foxy-form="address"><input data-foxy="address1"><input data-foxy="country"></form>',
+        ctx("DefaultAddress"),
+      ),
+    ).toBeNull();
+  });
+
+  it("13: no address form", () => {
+    expectProblem(
+      '<form data-foxy-form="profile"></form>',
+      "DefaultAddress",
+      'has no <form data-foxy-form="address">.',
+      'Add the form, such as <form data-foxy-form="address">…</form>, outside any <template>.',
+    );
+  });
+
+  it("14: address form lacks address1", () => {
+    expectProblem(
+      '<form data-foxy-form="address"><select data-foxy="country"></select></form>',
+      "DefaultAddress",
+      '<form data-foxy-form="address"> has no <input data-foxy="address1">.',
+      "Add the input inside that form.",
+    );
+  });
+
+  it("15: address form lacks a country", () => {
+    expectProblem(
+      '<form data-foxy-form="address"><input data-foxy="address1"><div data-foxy="country"></div></form>',
+      "DefaultAddress",
+      '<form data-foxy-form="address"> has no data-foxy="country" (an <input> or a <select>).',
+      "Add the input or select inside that form.",
+    );
+  });
+});
+
 describe("reportSlotError", () => {
   afterEach(() => vi.restoreAllMocks());
 
