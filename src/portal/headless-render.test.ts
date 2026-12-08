@@ -7,9 +7,11 @@ import { runTogether } from "../../test/inline-spacing";
 import { exampleSlot } from "../../test/example-slot";
 import NestedOrders from "../../test/fixtures/headless/NestedOrders.astro";
 import CustomerProfileExample from "../../test/fixtures/readme/CustomerProfile.astro";
+import DefaultAddressExample from "../../test/fixtures/readme/DefaultAddress.astro";
 import OrderHistoryExample from "../../test/fixtures/readme/OrderHistory.astro";
 import SubscriptionListExample from "../../test/fixtures/readme/SubscriptionList.astro";
 import CustomerProfile from "./components/CustomerProfile.astro";
+import DefaultAddress from "./components/DefaultAddress.astro";
 import OrderHistory from "./components/OrderHistory.astro";
 import SubscriptionList from "./components/SubscriptionList.astro";
 import type { HeadlessName } from "./headless";
@@ -52,7 +54,18 @@ const COMPONENTS: [HeadlessName, Component, string, Component][] = [
     "foxy-astro-subscriptions",
     SubscriptionListExample,
   ],
+  [
+    "DefaultAddress",
+    DefaultAddress,
+    "foxy-astro-default-address",
+    DefaultAddressExample,
+  ],
 ];
+
+/** Props a component cannot render without. */
+const PROPS: Partial<Record<HeadlessName, Record<string, unknown>>> = {
+  DefaultAddress: { type: "billing" },
+};
 
 /** What the element's direct children are when its slot holds only `MINIMAL`. */
 const MINIMAL_CHILDREN: Record<HeadlessName, string[]> = {
@@ -79,7 +92,13 @@ async function dom(html: string) {
 describe.each(COMPONENTS)("%s", (name, component, tag, example) => {
   const render = async (
     options: Parameters<AstroContainer["renderToString"]>[1],
-  ) => dom(await container.renderToString(component, options));
+  ) =>
+    dom(
+      await container.renderToString(component, {
+        ...options,
+        props: { ...PROPS[name], ...options?.props },
+      }),
+    );
 
   it("puts the site's markup inside the element", async () => {
     const content = await render({ slots: { default: exampleSlot(name) } });
@@ -92,6 +111,11 @@ describe.each(COMPONENTS)("%s", (name, component, tag, example) => {
         element.querySelector('form[data-foxy-form="password"]'),
       ).not.toBeNull();
       expect(element.querySelector('[data-foxy="content"]')).not.toBeNull();
+    } else if (name === "DefaultAddress") {
+      expect(
+        element.querySelector('form[data-foxy-form="address"]'),
+      ).not.toBeNull();
+      expect(element.getAttribute("address-type")).toBe("billing");
     } else {
       expect(element.querySelector('[data-foxy="rows"]')).not.toBeNull();
       expect(element.querySelector('template[data-foxy="row"]')).not.toBeNull();
@@ -128,9 +152,10 @@ describe.each(COMPONENTS)("%s", (name, component, tag, example) => {
   });
 
   it("fails without the required hooks", async () => {
-    const attempt = container.renderToString(component);
+    const options = { props: PROPS[name] };
+    const attempt = container.renderToString(component, options);
     await expect(attempt).rejects.toThrow(`<${name}> on page `);
-    await expect(container.renderToString(component)).rejects.toThrow(
+    await expect(container.renderToString(component, options)).rejects.toThrow(
       MISSING_HOOK[name],
     );
   });

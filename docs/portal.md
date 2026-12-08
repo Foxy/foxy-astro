@@ -53,7 +53,7 @@ Store requirements:
 
 ## Headless components
 
-`<CustomerProfile>`, `<OrderHistory>` and `<SubscriptionList>` render only the markup you put inside them. They add no markup of their own and have no default styles.
+`<CustomerProfile>`, `<DefaultAddress>`, `<OrderHistory>` and `<SubscriptionList>` render only the markup you put inside them. They add no markup of their own and have no default styles.
 
 You tell a component where to put data and which forms to handle with hooks, which are attributes on your markup:
 
@@ -303,6 +303,196 @@ import { CustomerProfile } from "@foxy.io/astro/portal";
 - Needs at least one of the two forms. A form needs all of its inputs, and a missing one is reported as an error.
 - The example uses fixed `profile-…` ids. A page with two profiles must give the second one different ids, so that each `for` and `aria-describedby` still points at its own element.
 - Changing the email needs the current password.
+- A save that has started is not cancelled when the element is removed from the page.
+
+### DefaultAddress
+
+Shows and edits one of the customer's two default addresses: `type="billing"` or `type="shipping"`. These are the addresses the checkout fills in. To show both, use the component twice.
+
+```astro
+---
+import { DefaultAddress } from "@foxy.io/astro/portal";
+---
+
+<DefaultAddress type="billing">
+  <p data-foxy-live role="status" aria-live="polite"></p>
+  <div data-foxy="content">
+    <section aria-labelledby="billing-title">
+      <h2 id="billing-title">Billing address</h2>
+      <p data-foxy="summary" class="address-summary"></p>
+      <form data-foxy-form="address" method="post" novalidate>
+        <div>
+          <label for="billing-first-name">First name</label>
+          <input
+            id="billing-first-name"
+            data-foxy="first-name"
+            type="text"
+            autocomplete="billing given-name"
+            maxlength="50"
+            aria-describedby="billing-first-name-error"
+          />
+          <p
+            id="billing-first-name-error"
+            data-foxy="first-name-error"
+            hidden
+          ></p>
+        </div>
+        <div>
+          <label for="billing-last-name">Last name</label>
+          <input
+            id="billing-last-name"
+            data-foxy="last-name"
+            type="text"
+            autocomplete="billing family-name"
+            maxlength="50"
+            aria-describedby="billing-last-name-error"
+          />
+          <p
+            id="billing-last-name-error"
+            data-foxy="last-name-error"
+            hidden
+          ></p>
+        </div>
+        <div>
+          <label for="billing-company">Company</label>
+          <input
+            id="billing-company"
+            data-foxy="company"
+            type="text"
+            autocomplete="billing organization"
+            maxlength="50"
+            aria-describedby="billing-company-error"
+          />
+          <p id="billing-company-error" data-foxy="company-error" hidden></p>
+        </div>
+        <div>
+          <label for="billing-address1">Street address</label>
+          <input
+            id="billing-address1"
+            data-foxy="address1"
+            type="text"
+            autocomplete="billing address-line1"
+            required
+            maxlength="100"
+            aria-describedby="billing-address1-error"
+          />
+          <p id="billing-address1-error" data-foxy="address1-error" hidden></p>
+        </div>
+        <div>
+          <label for="billing-address2">Apartment, suite, etc.</label>
+          <input
+            id="billing-address2"
+            data-foxy="address2"
+            type="text"
+            autocomplete="billing address-line2"
+            maxlength="100"
+            aria-describedby="billing-address2-error"
+          />
+          <p id="billing-address2-error" data-foxy="address2-error" hidden></p>
+        </div>
+        <div>
+          <label for="billing-city">City</label>
+          <input
+            id="billing-city"
+            data-foxy="city"
+            type="text"
+            autocomplete="billing address-level2"
+            maxlength="50"
+            aria-describedby="billing-city-error"
+          />
+          <p id="billing-city-error" data-foxy="city-error" hidden></p>
+        </div>
+        <div>
+          <label for="billing-country">Country</label>
+          <select
+            id="billing-country"
+            data-foxy="country"
+            autocomplete="billing country"
+            required
+            aria-describedby="billing-country-error"
+          ></select>
+          <p id="billing-country-error" data-foxy="country-error" hidden></p>
+        </div>
+        <div data-foxy="region-select-field" hidden>
+          <label for="billing-region-select">State or region</label>
+          <select
+            id="billing-region-select"
+            data-foxy="region-select"
+            autocomplete="billing address-level1"
+            aria-describedby="billing-region-select-error"
+          ></select>
+          <p
+            id="billing-region-select-error"
+            data-foxy="region-select-error"
+            hidden
+          ></p>
+        </div>
+        <div data-foxy="region-field">
+          <label for="billing-region">State or region</label>
+          <input
+            id="billing-region"
+            data-foxy="region"
+            type="text"
+            autocomplete="billing address-level1"
+            maxlength="50"
+            aria-describedby="billing-region-error"
+          />
+          <p id="billing-region-error" data-foxy="region-error" hidden></p>
+        </div>
+        <div>
+          <label for="billing-postal-code">Postal code</label>
+          <input
+            id="billing-postal-code"
+            data-foxy="postal-code"
+            type="text"
+            autocomplete="billing postal-code"
+            maxlength="50"
+            aria-describedby="billing-postal-code-error"
+          />
+          <p
+            id="billing-postal-code-error"
+            data-foxy="postal-code-error"
+            hidden
+          ></p>
+        </div>
+        <div>
+          <label for="billing-phone">Phone</label>
+          <input
+            id="billing-phone"
+            data-foxy="phone"
+            type="tel"
+            autocomplete="billing tel"
+            maxlength="50"
+            aria-describedby="billing-phone-error"
+          />
+          <p id="billing-phone-error" data-foxy="phone-error" hidden></p>
+        </div>
+        <button type="submit">Save address</button>
+      </form>
+    </section>
+  </div>
+</DefaultAddress>
+```
+
+| Hook                              | Required | What it does                                                                                                                                                                                                  |
+| --------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<form data-foxy-form="address">` | yes      | Edits the address. The element sends only the fields that changed.                                                                                                                                            |
+| `data-foxy="address1"`            | yes      | The street address, an `<input>` in the form. It can't be empty.                                                                                                                                              |
+| `data-foxy="country"`             | yes      | The country, in the form. A `<select>` is filled with the countries the store accepts. An `<input>` takes a two-letter country code.                                                                          |
+| `data-foxy="first-name"`          | no       | Inputs for the other fields: `first-name`, `last-name`, `company`, `address2`, `city`, `region`, `postal-code` and `phone`. A field without an input is never sent.                                           |
+| `data-foxy="region-select"`       | no       | A `<select>` used instead of the `region` input when the chosen country has regions. The element fills it, shows it and hides the `region` input, or the reverse. Choosing another country clears the region. |
+| `data-foxy="region-select-field"` | no       | Wraps the region select and its label. Hidden and shown in place of the select.                                                                                                                               |
+| `data-foxy="region-field"`        | no       | Wraps the region input and its label. Hidden and shown in place of the input.                                                                                                                                 |
+| `data-foxy="content"`             | no       | Holds the form. Hidden while the address cannot be loaded.                                                                                                                                                    |
+| `data-foxy="summary"`             | no       | Gets the saved address as lines of text: name, company, street, city with region and postal code, and country. Style it with `white-space: pre-line` to show the lines.                                       |
+| `data-foxy="<input>-error"`       | no       | Next to each input or select, for example `data-foxy="city-error"`. Gets the error for that field, and is hidden when there is none. Point the field's `aria-describedby` at it.                              |
+| `data-foxy-live`                  | no       | Gets the message when the address or the list of countries cannot be loaded, or a save fails or succeeds. Use `role="status"` and `aria-live="polite"`.                                                       |
+
+- Every customer has both default addresses, possibly empty. There is nothing to delete, and an address's name can't be changed.
+- Before sending, the element checks that the street address and country are filled in, that a region is chosen where the store requires one, and the field lengths.
+- When the store refuses a save, the API does not say why, so the element shows one message asking the customer to check the country. The country select only offers countries the store accepts, which avoids the most common refusal.
+- A saved country or region that is not in the store's list is kept as an extra option, so saving other fields does not change it.
+- The example uses fixed `billing-…` ids and `billing` autocomplete tokens. For the shipping address, change both, so that each `for` and `aria-describedby` points at its own element and the browser fills in the right address.
 - A save that has started is not cancelled when the element is removed from the page.
 
 ### OrderHistory
