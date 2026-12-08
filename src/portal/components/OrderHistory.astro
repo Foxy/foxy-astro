@@ -1,7 +1,7 @@
 ---
 import config from "virtual:@foxy.io/astro/config";
 import { baseFor } from "../client/client";
-import { mergeLabels } from "../labels";
+import { checkSlot, reportSlotError } from "../headless";
 
 /** The store is the `store` option of the integration, so there is no prop for it. */
 interface Props {
@@ -10,61 +10,29 @@ interface Props {
   storage?: "cookie" | "local";
   labels?: Record<string, string>;
   class?: string;
-  /** Leaves out the default styles, so the site styles the elements itself. */
-  unstyled?: boolean;
 }
 
-const {
-  pageSize = 10,
-  storage,
-  labels,
-  unstyled,
-  class: className,
-} = Astro.props;
+const { pageSize = 10, storage, labels, class: className } = Astro.props;
 
-const l = mergeLabels(labels);
+const slot = Astro.slots.has("default")
+  ? await Astro.slots.render("default")
+  : "";
+reportSlotError(
+  checkSlot(slot, { component: "OrderHistory", page: Astro.url.pathname }),
+  import.meta.env.DEV || Astro.isPrerendered,
+);
 ---
 
 <foxy-astro-orders
-  class:list={["foxy-portal", "foxy-orders", className]}
+  class={className}
   base={baseFor(config.storeDomain)}
   storage={storage}
   labels={labels ? JSON.stringify(labels) : undefined}
   page-size={String(pageSize)}
   data-foxy-cloak
-  data-foxy-unstyled={unstyled ? "" : undefined}
   hidden
 >
-  <h2 class="foxy-title foxy-heading">{l.ordersTitle}</h2>
-  <p class="foxy-message" data-foxy-live role="status" aria-live="polite"></p>
-  <p class="foxy-empty" data-foxy="empty" hidden>
-    {l.noOrders}
-  </p>
-  <ul class="foxy-orders-list foxy-list" data-foxy="rows"></ul>
-  <button
-    type="button"
-    class="foxy-button foxy-button--secondary"
-    data-foxy="more"
-    hidden
-  >
-    {l.loadMore}
-  </button>
-
-  {/* A template passed in the "row" slot comes first, so it wins. Its row must be an <li>, because the rows container is a <ul>. */}
-  <div data-foxy="custom-row" hidden>
-    <slot name="row" />
-  </div>
-  <template data-foxy="row">
-    <li class="foxy-order foxy-list-item">
-      <span class="foxy-order-id" data-foxy-field="id"></span>{" "}
-      <time class="foxy-order-date" data-foxy-field="date"></time>{" "}
-      <span class="foxy-order-total" data-foxy-field="total"></span>{" "}
-      <span class="foxy-order-status" data-foxy-field="status"></span>{" "}
-      <a class="foxy-order-receipt" data-foxy-field="receipt">
-        {l.viewReceipt}
-      </a>
-    </li>
-  </template>
+  <Fragment set:html={slot} />
 </foxy-astro-orders>
 
 <script>

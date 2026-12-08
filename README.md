@@ -279,17 +279,41 @@ import { OrderHistory } from "@foxy.io/astro/portal";
 ---
 
 <OrderHistory pageSize={10}>
-  <template slot="row" data-foxy="row">
-    <li class="my-order">
-      <span data-foxy-field="id"></span>
-      <span data-foxy-field="total"></span>
+  <h2>Your orders</h2>
+  <p data-foxy-live role="status" aria-live="polite"></p>
+  <p data-foxy="empty" hidden>
+    You have no orders yet.
+  </p>
+  <ul data-foxy="rows"></ul>
+  <button type="button" data-foxy="more" hidden>
+    Load more
+  </button>
+  <template data-foxy="row">
+    <li>
+      <div data-foxy-field="id"></div>
+      <time data-foxy-field="date"></time>
+      <div data-foxy-field="total"></div>
+      <div data-foxy-field="status"></div>
+      <a data-foxy-field="receipt">View receipt</a>
     </li>
   </template>
 </OrderHistory>
 ```
 
+| Hook                         | Required | What it does                                                                                                                            |
+| ---------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `data-foxy="rows"`           | yes      | The list the orders go in. The element empties it and adds one copy of the row for each order.                                          |
+| `<template data-foxy="row">` | yes      | One element, outside `rows`, copied for each order.                                                                                     |
+| `data-foxy="empty"`          | no       | Shown when the customer has no orders. Hidden otherwise.                                                                                |
+| `data-foxy="more"`           | no       | A button, shown while more orders remain. A click loads the next page. It is disabled while a page loads.                               |
+| `data-foxy-live`             | no       | Gets the message when orders cannot be loaded, and is emptied otherwise. Use `role="status"` and `aria-live="polite"`.                  |
+| `data-foxy-field="id"`       | no       | Gets the order number.                                                                                                                  |
+| `data-foxy-field="date"`     | no       | Gets the order date, formatted for the page language. A `<time>` element also gets its `datetime` attribute.                            |
+| `data-foxy-field="total"`    | no       | Gets the order total, with its currency.                                                                                                |
+| `data-foxy-field="status"`   | no       | Gets the order status. The element is hidden when the status is empty.                                                                  |
+| `data-foxy-field="receipt"`  | no       | A link to the order's receipt. The element sets its `href`, and its text when it has none. It is removed when the order has no receipt. |
+
 - Props: `pageSize` (default 10, kept between 1 and 300).
-- A custom row is a `<template slot="row" data-foxy="row">` holding one `<li>`. The component copies it for each order and fills the elements marked `data-foxy-field`: `id`, `date`, `total`, `status`, `receipt`. Without such a template, the default row is used.
 
 #### SubscriptionList
 

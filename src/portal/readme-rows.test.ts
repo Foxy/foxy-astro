@@ -11,11 +11,9 @@ import {
   it,
   vi,
 } from "vitest";
-import OrderHistoryRow from "../../test/fixtures/readme/OrderHistoryRow.astro";
 import SubscriptionListRow from "../../test/fixtures/readme/SubscriptionListRow.astro";
 import { getClient } from "./client/client";
 import { writeSession } from "./client/cookies";
-import "./elements/orders";
 import "./elements/subscriptions";
 
 // The README's custom-row examples, rendered as written. Each fixture is a
@@ -93,44 +91,9 @@ afterEach(() => {
 
 describe("README custom-row examples", () => {
   it("are the README's code blocks, unchanged", () => {
-    for (const name of ["OrderHistoryRow.astro", "SubscriptionListRow.astro"]) {
+    for (const name of ["SubscriptionListRow.astro"]) {
       expect(readme, name).toContain("```astro\n" + fixture(name) + "```");
     }
-  });
-
-  it("OrderHistory renders each order with the custom row", async () => {
-    const element = await mount(OrderHistoryRow, "foxy-astro-orders");
-    const first = element.querySelector<HTMLTemplateElement>(
-      'template[data-foxy="row"]',
-    )!;
-    expect(first.content.firstElementChild?.className).toBe("my-order");
-    const live = await connect(element, {
-      total_items: 1,
-      returned_items: 1,
-      offset: 0,
-      limit: 10,
-      _embedded: {
-        "fx:transactions": [
-          {
-            id: 1001,
-            display_id: 501,
-            transaction_date: "2029-12-15T10:30:00-08:00",
-            total_order: 12.5,
-            currency_code: "USD",
-            status: "completed",
-          },
-        ],
-      },
-    });
-    const [row] = rows(live);
-    expect(rows(live)).toHaveLength(1);
-    expect(row.className).toBe("my-order");
-    expect(row.querySelector('[data-foxy-field="id"]')?.textContent).not.toBe(
-      "",
-    );
-    expect(
-      row.querySelector('[data-foxy-field="total"]')?.textContent,
-    ).not.toBe("");
   });
 
   it("SubscriptionList renders each subscription with the custom row", async () => {

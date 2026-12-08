@@ -13,6 +13,7 @@ import { getClient } from "../client/client";
 import { writeSession } from "../client/cookies";
 import OrderHistory from "../components/OrderHistory.astro";
 import { defaultLabels as L } from "../labels";
+import { readmeSlot } from "../../../test/readme-slot";
 import { FoxyOrders } from "./orders";
 
 const NOW = new Date("2030-01-01T00:00:00.000Z");
@@ -100,7 +101,7 @@ async function rendered(
 ) {
   const html = await container.renderToString(OrderHistory, {
     props: { store: "shop.example.com", ...props },
-    slots,
+    slots: { default: readmeSlot("OrderHistory"), ...slots },
   });
   const template = document.createElement("template");
   template.innerHTML = html;
@@ -124,6 +125,10 @@ async function mount(
   document.body.append(element);
   return element;
 }
+
+/** A slot with the required hooks only, around the given row markup. */
+const withRow = (row: string) =>
+  `<ul data-foxy="rows"></ul><template data-foxy="row">${row}</template>`;
 
 const $ = <T extends HTMLElement = HTMLElement>(
   element: Element,
@@ -199,22 +204,21 @@ describe("OrderHistory markup", () => {
     expect($(element, "rows")).not.toBeNull();
     expect($(element, "rows").children.length).toBe(0);
     expect($(element, "more").hasAttribute("hidden")).toBe(true);
-    expect($(element, "empty").textContent).toBe(L.noOrders);
+    expect($(element, "empty").textContent?.trim()).toBe(L.noOrders);
   });
 
-  it("takes its labels from the labels prop", async () => {
-    const element = await rendered({
-      labels: { loadMore: "More please", noOrders: "Nothing" },
+  it("passes the labels prop to the element", async () => {
+    const element = await rendered({ labels: { loadMore: "More please" } });
+    expect(JSON.parse(element.getAttribute("labels")!)).toEqual({
+      loadMore: "More please",
     });
-    expect($(element, "more").textContent?.trim()).toBe("More please");
-    expect($(element, "empty").textContent).toBe("Nothing");
   });
 
-  it("uses a row template passed in the row slot", async () => {
+  it("renders the site's markup as given", async () => {
     const element = await rendered(
       {},
       {
-        row: '<template data-foxy="row"><li class="mine"><b data-foxy-field="id"></b></li></template>',
+        default: withRow('<li class="mine"><b data-foxy-field="id"></b></li>'),
       },
     );
     const first = element.querySelector('template[data-foxy="row"]')!;
@@ -310,7 +314,7 @@ describe("foxy-astro-orders: listing orders", () => {
     const element = await mountSignedIn();
     expect(rows(element).length).toBe(0);
     expect($(element, "empty").hidden).toBe(false);
-    expect($(element, "empty").textContent).toBe(L.noOrders);
+    expect($(element, "empty").textContent?.trim()).toBe(L.noOrders);
     expect($(element, "more").hidden).toBe(true);
     expect(element.hidden).toBe(false);
   });
@@ -337,7 +341,7 @@ describe("foxy-astro-orders: listing orders", () => {
     const element = await mountSignedIn(
       {},
       {
-        row: '<template data-foxy="row"><li class="mine"><b data-foxy-field="id"></b></li></template>',
+        default: withRow('<li class="mine"><b data-foxy-field="id"></b></li>'),
       },
     );
     const list = rows(element);
@@ -346,10 +350,24 @@ describe("foxy-astro-orders: listing orders", () => {
     expect(fieldOf(list[0], "id")!.textContent).toBe("501");
   });
 
-  it("falls back to the default row when the slot has no template", async () => {
-    const element = await mountSignedIn({}, { row: "<p>no template here</p>" });
-    expect(rows(element).length).toBe(2);
-    expect(fieldOf(rows(element)[0], "id")!.textContent).toBe("501");
+  it("works with only the required hooks", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const element = await mountSignedIn(
+      {},
+      {
+        default: withRow('<li><span data-foxy-field="id"></span></li>'),
+      },
+    );
+    expect(rows(element).map((row) => fieldOf(row, "id")!.textContent)).toEqual(
+      ["501", "502"],
+    );
+
+    respond = () =>
+      json({ _embedded: { "fx:errors": [{ message: "x" }] } }, 500);
+    document.dispatchEvent(new Event("foxy:signin"));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(rows(element).length).toBe(0));
+    expect(error).not.toHaveBeenCalled();
   });
 });
 
@@ -605,7 +623,9 @@ describe("foxy-astro-orders: signed out and failures", () => {
     const element = await mountSignedIn(
       {},
       {
-        row: '<template data-foxy="row"><li><a data-foxy-field="receipt" target="_blank">r</a></li></template>',
+        default: withRow(
+          '<li><a data-foxy-field="receipt" target="_blank">r</a></li>',
+        ),
       },
     );
     const link = fieldOf(rows(element)[0], "receipt")!;

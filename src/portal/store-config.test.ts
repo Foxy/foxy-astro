@@ -2,6 +2,7 @@
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import type { ComponentProps } from "astro/types";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { readmeSlot } from "../../test/readme-slot";
 import CustomerProfile from "./components/CustomerProfile.astro";
 import OrderHistory from "./components/OrderHistory.astro";
 import PaymentMethod from "./components/PaymentMethod.astro";
@@ -17,12 +18,24 @@ type Component = Parameters<AstroContainer["renderToString"]>[0];
 // config module with test/virtual-config.ts, whose store is `shop.example.com`.
 const BASE = "https://shop.example.com/s/customer";
 
-const COMPONENTS: [string, Component, string, Record<string, unknown>][] = [
+const COMPONENTS: [
+  string,
+  Component,
+  string,
+  Record<string, unknown>,
+  string?,
+][] = [
   ["SignInForm", SignInForm, "foxy-astro-sign-in", {}],
   ["SignUpForm", SignUpForm, "foxy-astro-sign-up", {}],
   ["SignOutButton", SignOutButton, "foxy-astro-sign-out", {}],
   ["CustomerProfile", CustomerProfile, "foxy-astro-profile", {}],
-  ["OrderHistory", OrderHistory, "foxy-astro-orders", {}],
+  [
+    "OrderHistory",
+    OrderHistory,
+    "foxy-astro-orders",
+    {},
+    readmeSlot("OrderHistory"),
+  ],
   ["SubscriptionList", SubscriptionList, "foxy-astro-subscriptions", {}],
   ["PaymentMethod", PaymentMethod, "foxy-astro-payment-method", {}],
   ["Show", Show, "foxy-astro-show", { when: "signed-in" }],
@@ -38,27 +51,31 @@ async function base(
   component: Component,
   tag: string,
   props: Record<string, unknown>,
+  slot?: string,
 ) {
-  const html = await container.renderToString(component, { props });
+  const html = await container.renderToString(component, {
+    props,
+    slots: slot === undefined ? undefined : { default: slot },
+  });
   const template = document.createElement("template");
   template.innerHTML = html;
   return template.content.querySelector(tag)?.getAttribute("base");
 }
 
-describe.each(COMPONENTS)("%s", (_name, component, tag, props) => {
+describe.each(COMPONENTS)("%s", (_name, component, tag, props, slot) => {
   it("calls the Customer API of the integration's store", async () => {
-    expect(await base(component, tag, props)).toBe(BASE);
+    expect(await base(component, tag, props, slot)).toBe(BASE);
   });
 
   it("has no `store` prop: a leftover one is ignored", async () => {
     const stale = { ...props, store: "other.example.com" };
-    expect(await base(component, tag, stale)).toBe(BASE);
+    expect(await base(component, tag, stale, slot)).toBe(BASE);
   });
 
   it("does not read PUBLIC_FOXY_STORE_DOMAIN", async () => {
     vi.stubEnv("PUBLIC_FOXY_STORE_DOMAIN", "env.example.com");
     try {
-      expect(await base(component, tag, props)).toBe(BASE);
+      expect(await base(component, tag, props, slot)).toBe(BASE);
     } finally {
       vi.unstubAllEnvs();
     }
