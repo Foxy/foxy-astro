@@ -6,9 +6,12 @@ import {
   cartUrl,
   productParams,
   splitProps,
+  omitEmptyParams,
   type CartProps,
   type ProductProps,
 } from "./params.ts";
+import { signLinkParams } from "./signing.ts";
+import { storeSecret } from "./verification.ts";
 
 /**
  * A product's props and the cart's props, plus any attributes of the `<a>` element except `href`,
@@ -21,10 +24,21 @@ type Props = ProductProps &
 
 const { product, cart, attributes } = splitProps(Astro.props, ["href"]);
 const context = { component: "<AddToCartLink>", page: Astro.url.pathname };
-const href = cartUrl(config.hostedCartUrl, [
-  ...productParams(product, context),
+// Read before anything else, so that a missing secret fails the first page that needs it.
+const secret = config.productVerification ? storeSecret() : undefined;
+const params = omitEmptyParams([
+  ...productParams(product, context, {
+    productVerification: config.productVerification,
+  }),
   ...cartParams(cart, product, context),
 ]);
+// With product verification on, `productParams` has checked that the product has a code.
+const href = cartUrl(
+  config.hostedCartUrl,
+  secret === undefined
+    ? params
+    : await signLinkParams(params, String(product.code), secret),
+);
 ---
 
 <a {...attributes} href={href}><slot /></a>

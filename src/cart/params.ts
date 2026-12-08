@@ -217,8 +217,11 @@ const CART_PROPS = new Set<string>([
   "sessionVariables",
 ]);
 
-/** A parameter to send to the hosted cart: a Foxy parameter name and its value. */
-export type Param = readonly [name: string, value: string];
+/**
+ * A parameter to send to the hosted cart: a Foxy parameter name and its value, and its product
+ * verification signature once signed.
+ */
+export type Param = readonly [name: string, value: string, signature?: string];
 
 /**
  * Splits a component's props into the product's props, the cart's props and the attributes for
@@ -269,23 +272,33 @@ export interface ProductContext {
 
 /**
  * Turns a product's props into the parameters Foxy expects, in a fixed order. Props left out (or
- * `undefined` or `null`) produce no parameter. Throws a build error when `name` is missing, or
- * `price` is missing and not `priceInSlot`.
+ * `undefined` or `null`) produce no parameter. Throws a build error when `name` is missing, `price`
+ * is missing and not `priceInSlot`, or `code` is missing and not `codeInSlot` with
+ * `productVerification` on.
  */
 export function productParams(
   product: ProductProps,
   context: ProductContext,
   {
     priceInSlot = false,
+    codeInSlot = false,
+    productVerification = false,
   }: {
     /** Whether a form field sets the price, so that the `price` prop may be left out. */
     priceInSlot?: boolean;
+    /** Whether a form field sets the code with a fixed value, so that the `code` prop may be left out. */
+    codeInSlot?: boolean;
+    /** Whether products are signed, which needs their code. */
+    productVerification?: boolean;
   } = {},
 ): Param[] {
   // Checked at runtime: props in `.astro` files are only type-checked by `astro check`.
   if (isBlank(product.name)) throw missingError(product, "name", context);
   if (isBlank(product.price) && !priceInSlot) {
     throw missingError(product, "price", context);
+  }
+  if (isBlank(product.code) && !codeInSlot && productVerification) {
+    throw missingError(product, "code", context);
   }
   const params: Param[] = [];
   for (const [prop, parameter] of Object.entries(PRODUCT_PARAMETERS)) {
@@ -520,7 +533,7 @@ export function cartParams(
   return params;
 }
 
-function isBlank(value: unknown): boolean {
+export function isBlank(value: unknown): boolean {
   return (
     value === undefined ||
     value === null ||
@@ -531,6 +544,7 @@ function isBlank(value: unknown): boolean {
 const MISSING_HINTS = {
   name: 'Give the product a name, such as name="Mug".',
   price: 'Give the product a price, such as price={10} or price="10CAD".',
+  code: 'Product verification signs each product with its code. Give the product a code, such as code="MUG-1".',
 };
 
 function missingError(
@@ -586,12 +600,22 @@ function describeProduct(product: ProductProps): string {
   return "a product with no name or code";
 }
 
-/** Builds a hosted cart URL that adds the given parameters. */
+/** Leaves out parameters whose value is empty, which Foxy drops. Session variables are kept. */
+export function omitEmptyParams(params: readonly Param[]): Param[] {
+  return params.filter(
+    ([name, value]) => value !== "" || name.startsWith(SESSION_VARIABLE_PREFIX),
+  );
+}
+
+/**
+ * Builds a hosted cart URL that adds the given parameters. A signed parameter's signature follows
+ * its name after `||`.
+ */
 export function cartUrl(hostedCartUrl: string, params: Param[]): string {
   const query = params
     .map(
-      ([name, value]) =>
-        `${encodeURIComponent(name)}=${encodeURIComponent(value)}`,
+      ([name, value, signature]) =>
+        `${encodeURIComponent(name)}${signature ? `||${signature}` : ""}=${encodeURIComponent(value)}`,
     )
     .join("&");
   return `${hostedCartUrl}?${query}`;

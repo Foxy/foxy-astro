@@ -53,6 +53,7 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
+    "@foxy.io/sdk": "^1.19.3",
     "@types/node": "^22.20.7",
     "astro": "^7.4.14",
     "happy-dom": "^21.0.4",

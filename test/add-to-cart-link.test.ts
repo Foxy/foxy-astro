@@ -126,6 +126,18 @@ describe("<AddToCartLink>", () => {
     ).toBe(`${CART}?name=Mug&price=10`);
   });
 
+  // Foxy drops a parameter whose value is empty. Session variables are still sent.
+  it("leaves out props whose value is empty", async () => {
+    const href = await builtHref(
+      `<AddToCartLink name="Mug" price={10} code="" image="" customOptions={{ note: "" }} ga={{ item_brand: "" }} coupon={[]} redirect="" utm={{ utm_source: "" }} sessionVariables={{ ref: "" }}>Buy</AddToCartLink>`,
+    );
+    expect([...new URL(href).searchParams]).toEqual([
+      ["name", "Mug"],
+      ["price", "10"],
+      ["h:ref", ""],
+    ]);
+  });
+
   it("URL-encodes special characters", async () => {
     expect(
       await builtHref(

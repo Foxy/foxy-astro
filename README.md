@@ -28,6 +28,10 @@ export default defineConfig({
 
 Your Foxy store's `foxycart.com` domain or custom domain, as a bare domain: no protocol, path, port or trailing slash, e.g. `mystore.foxycart.com` or `cart.example.com`.
 
+### `productVerification`
+
+Set `true` to sign add-to-cart links and forms with your store's secret. Default `false`. See [Product verification](#product-verification).
+
 ### `members`
 
 Protects pages on the server and registers the members middleware for you. It takes the middleware's options, except `base` and `fetch`. See [Members middleware](docs/members.md).
@@ -144,6 +148,38 @@ Foxy's [non-product cart parameters](https://www.foxy.io/help/articles/cart-para
 `cart` only takes values that add the product: `"add"`, `"checkout"` or `"checkout_paypal_express"`. `coupon` takes one code or an array of codes.
 
 `utm` takes UTM tags by their full names: `utm={{ utm_source: "newsletter", utm_medium: "email" }}` sends `utm_source` and `utm_medium`.
+
+## Product verification
+
+Foxy's [HMAC product verification](https://www.foxy.io/help/articles/product-security-overview) stops customers from changing a product's price or other fields before adding it to the cart. Once it's on in your store, Foxy rejects every add-to-cart field that isn't signed with your store's secret.
+
+To use it:
+
+1. In the Foxy admin, turn on product verification: under **Settings › Cart**, in the Advanced section, enable "Prevent product link and form tampering".
+2. Set the `FOXY_STORE_SECRET` environment variable to your store's secret. Locally, put it in a `.env` file at the root of your project, and keep that file out of version control:
+
+   ```bash
+   # .env
+   FOXY_STORE_SECRET=your-store-secret
+   ```
+
+   When you deploy, set it wherever your host keeps environment variables. Pages rendered on demand read it on each request, so it must be set where they run as well as where you build.
+
+3. Turn on the integration's `productVerification` option:
+
+   ```js
+   // astro.config.mjs
+   export default defineConfig({
+     integrations: [
+       foxy({ store: "mystore.foxycart.com", productVerification: true }),
+     ],
+   });
+   ```
+
+With `productVerification` on:
+
+- Every product needs a `code` prop, because each product is signed with its code.
+- A page with a form or link fails if `FOXY_STORE_SECRET` isn't set: when you build, for prerendered pages, and when it's requested, for pages rendered on demand.
 
 ## Customer portal
 

@@ -15,9 +15,15 @@ foxy({ store: 42 });
 // @ts-expect-error options are required.
 foxy();
 
+foxy({ store: "mystore.foxycart.com", productVerification: true });
+
+// @ts-expect-error `productVerification` must be a boolean.
+foxy({ store: "mystore.foxycart.com", productVerification: "true" });
+
 config.storeDomain satisfies string;
 config.loaderUrl satisfies string;
 config.hostedCartUrl satisfies string;
+config.productVerification satisfies boolean;
 
 // @ts-expect-error the config module has no field for any secret.
 void config.secret;

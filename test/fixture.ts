@@ -28,6 +28,8 @@ export interface Fixture {
   integrations?: AstroIntegration[];
   /** Astro's log level. Default: `"silent"`. */
   logLevel?: "debug" | "info" | "warn" | "error" | "silent";
+  /** Environment variables, written to the site's `.env` file. */
+  env?: Record<string, string>;
 }
 
 /** An error that failed the build; Astro errors carry a `hint` the CLI shows under the message. */
@@ -45,6 +47,7 @@ export async function buildFixture({
   base,
   integrations = [],
   logLevel = "silent",
+  env = {},
 }: Fixture): Promise<FixtureResult> {
   await mkdir(FIXTURES_DIR, { recursive: true });
   const root = await mkdtemp(join(FIXTURES_DIR, "site-"));
@@ -54,6 +57,16 @@ export async function buildFixture({
       await mkdir(dirname(file), { recursive: true });
       await writeFile(file, content);
     }
+    await writeFile(
+      join(root, ".env"),
+      Object.entries(env)
+        .map(([name, value]) => `${name}=${value}\n`)
+        .join(""),
+    );
+    // Astro copies the `.env` file into `process.env` during a build and leaves it there, so restore
+    // `process.env` afterwards. A `FOXY_STORE_SECRET` set in the shell running the tests is left out.
+    const savedEnv = { ...process.env };
+    delete process.env.FOXY_STORE_SECRET;
     try {
       await build({
         root,
@@ -67,6 +80,11 @@ export async function buildFixture({
       return {
         error: error instanceof Error ? error : new Error(String(error)),
       };
+    } finally {
+      for (const name of Object.keys(process.env)) {
+        if (!(name in savedEnv)) delete process.env[name];
+      }
+      Object.assign(process.env, savedEnv);
     }
     return { files: await readFiles(join(root, "dist")) };
   } finally {

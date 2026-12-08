@@ -1,6 +1,12 @@
 import { AstroError } from "astro/errors";
 
-/** Configuration the integration exposes to components through the config virtual module. */
+/** The environment variable that holds the store's secret for product verification. */
+export const SECRET_VARIABLE = "FOXY_STORE_SECRET";
+
+/**
+ * Configuration the integration exposes to components through the config virtual module. Never
+ * the secret: a client script that imports the module would put it in public JavaScript.
+ */
 export interface FoxyConfig {
   /** The Foxy store domain, e.g. `mystore.foxycart.com` or `cart.example.com`. */
   storeDomain: string;
@@ -8,6 +14,8 @@ export interface FoxyConfig {
   loaderUrl: string;
   /** URL of the store's hosted cart, which add-to-cart forms and links target. */
   hostedCartUrl: string;
+  /** Whether add-to-cart forms and links are signed for product verification. */
+  productVerification: boolean;
 }
 
 const FOXY_SUFFIX = ".foxycart.com";
@@ -17,8 +25,14 @@ const LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;
 const HINT =
   'Give the bare store domain, such as "mystore.foxycart.com" or "cart.example.com".';
 
-/** Validates the `store` option and works out the URLs components need. Throws on a bad value. */
-export function resolveConfig(store: unknown): FoxyConfig {
+/** Validates the integration's options and works out what components need. Throws on a bad value. */
+export function resolveConfig({
+  store,
+  productVerification = false,
+}: {
+  store?: unknown;
+  productVerification?: unknown;
+}): FoxyConfig {
   // Checked at runtime too: `astro.config.mjs` is often not type-checked.
   if (store === undefined) throw storeError("The `store` option is missing.");
   if (typeof store !== "string") {
@@ -28,6 +42,12 @@ export function resolveConfig(store: unknown): FoxyConfig {
   }
   const problem = findProblem(store);
   if (problem) throw storeError(`The \`store\` option "${store}" ${problem}.`);
+  if (typeof productVerification !== "boolean") {
+    throw new AstroError(
+      `@foxy.io/astro: The \`productVerification\` option must be \`true\` or \`false\`, not ${JSON.stringify(productVerification) ?? typeof productVerification}.`,
+      "Use productVerification: true to sign forms and links, or leave it out.",
+    );
+  }
   const domain = store.toLowerCase();
   const loaderPath = domain.endsWith(FOXY_SUFFIX)
     ? domain.slice(0, -FOXY_SUFFIX.length)
@@ -36,6 +56,7 @@ export function resolveConfig(store: unknown): FoxyConfig {
     storeDomain: domain,
     loaderUrl: `https://cdn.foxycart.com/${loaderPath}/loader.js`,
     hostedCartUrl: `https://${domain}/cart`,
+    productVerification,
   };
 }
 
