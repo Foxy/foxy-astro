@@ -233,7 +233,9 @@ describe("styles.css", () => {
     });
 
     it("keeps the cloak and [hidden] rules for every component", () => {
-      const cloak = rules.filter((r) => r.selector.includes("[data-foxy-cloak]"));
+      const cloak = rules.filter((r) =>
+        r.selector.includes("[data-foxy-cloak]"),
+      );
       expect(cloak).toHaveLength(1);
       for (const tag of [
         "foxy-astro-show",
@@ -269,7 +271,10 @@ describe("styles.css", () => {
     const dir = resolve(import.meta.dirname, "components");
     const rendered = new Set<string>();
     const add = (text: string) =>
-      text.split(/\s+/).filter(Boolean).forEach((c) => rendered.add(c));
+      text
+        .split(/\s+/)
+        .filter(Boolean)
+        .forEach((c) => rendered.add(c));
     for (const file of readdirSync(dir).filter((f) => f.endsWith(".astro"))) {
       const source = readFileSync(resolve(dir, file), "utf8");
       for (const [, value] of source.matchAll(/\sclass="([^"]*)"/g)) add(value);
@@ -295,9 +300,11 @@ describe("styles.css", () => {
     expect(rendered.has("foxy-input")).toBe(true);
     const styled = new Set(
       rules.flatMap((r) =>
-        [...r.selector.replace(/\[[^\]]*\]/g, "").matchAll(/\.(foxy-[a-z-]+)/g)].map(
-          (m) => m[1],
-        ),
+        [
+          ...r.selector
+            .replace(/\[[^\]]*\]/g, "")
+            .matchAll(/\.(foxy-[a-z-]+)/g),
+        ].map((m) => m[1]),
       ),
     );
     expect(styled.size).toBeGreaterThan(10);
