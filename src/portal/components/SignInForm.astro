@@ -1,0 +1,231 @@
+---
+import config from "virtual:@foxy.io/astro/config";
+import { baseFor } from "../client/client";
+import { mergeLabels } from "../labels";
+
+/** The store is the `store` option of the integration, so there is no prop for it. */
+interface Props {
+  /**
+   * Where to go after signing in, unless the URL has a same-site `?redirect=`
+   * path. A path or address on this site, unless `allowExternalRedirect`.
+   */
+  redirect?: string;
+  /** Lets `redirect` be an http(s) address on another site. Never applies to `?redirect=`. */
+  allowExternalRedirect?: boolean;
+  /** Do not ask for a new password after a sign-in with a temporary password. */
+  skipPasswordReset?: boolean;
+  storage?: "cookie" | "local";
+  labels?: Record<string, string>;
+  class?: string;
+  /** Leaves out the default styles, so the site styles the elements itself. */
+  unstyled?: boolean;
+}
+
+const {
+  redirect,
+  allowExternalRedirect = false,
+  skipPasswordReset = false,
+  storage,
+  labels,
+  unstyled,
+  class: className,
+} = Astro.props;
+
+const l = mergeLabels(labels);
+// Ids must stay unique when a page has more than one form.
+const id = `foxy-sign-in-${crypto.randomUUID().slice(0, 8)}`;
+---
+
+<foxy-astro-sign-in
+  class:list={["foxy-portal", className]}
+  base={baseFor(config.storeDomain)}
+  storage={storage}
+  labels={labels ? JSON.stringify(labels) : undefined}
+  redirect={redirect}
+  allow-external-redirect={allowExternalRedirect ? "" : undefined}
+  skip-password-reset={skipPasswordReset ? "" : undefined}
+  data-foxy-cloak
+  data-foxy-unstyled={unstyled ? "" : undefined}
+>
+  <p data-foxy-live role="status" aria-live="polite"></p>
+
+  <section data-foxy-view="signin" aria-labelledby={`${id}-signin-title`}>
+    <h2
+      class="foxy-heading"
+      id={`${id}-signin-title`}
+      data-foxy="signin-title"
+      tabindex="-1"
+    >
+      {l.signInTitle}
+    </h2>
+    <form class="foxy-form" data-foxy-form="signin" method="post" novalidate>
+      <div class="foxy-field">
+        <label class="foxy-label" for={`${id}-signin-email`}>
+          {l.email}
+        </label>
+        <input
+          class="foxy-input"
+          id={`${id}-signin-email`}
+          data-foxy="signin-email"
+          name="email"
+          type="email"
+          autocomplete="username"
+          required
+          maxlength="100"
+          aria-describedby={`${id}-signin-email-error`}
+        />
+        <p
+          class="foxy-error"
+          id={`${id}-signin-email-error`}
+          data-foxy="signin-email-error"
+          hidden
+        ></p>
+      </div>
+      <div class="foxy-field">
+        <label class="foxy-label" for={`${id}-signin-password`}>
+          {l.password}
+        </label>
+        <input
+          class="foxy-input"
+          id={`${id}-signin-password`}
+          data-foxy="signin-password"
+          name="password"
+          type="password"
+          autocomplete="current-password"
+          required
+          maxlength="50"
+          aria-describedby={`${id}-signin-password-error`}
+        />
+        <p
+          class="foxy-error"
+          id={`${id}-signin-password-error`}
+          data-foxy="signin-password-error"
+          hidden
+        ></p>
+      </div>
+      <button type="submit" class="foxy-button">
+        {l.signIn}
+      </button>
+    </form>
+    <button type="button" class="foxy-button-link" data-foxy-action="forgot">
+      {l.forgotPassword}
+    </button>
+  </section>
+
+  <section
+    data-foxy-view="forgot"
+    aria-labelledby={`${id}-forgot-title`}
+    hidden
+  >
+    <h2
+      class="foxy-heading"
+      id={`${id}-forgot-title`}
+      data-foxy="forgot-title"
+      tabindex="-1"
+    >
+      {l.forgotTitle}
+    </h2>
+    <form class="foxy-form" data-foxy-form="forgot" method="post" novalidate>
+      <p class="foxy-hint">{l.forgotHint}</p>
+      <div class="foxy-field">
+        <label class="foxy-label" for={`${id}-forgot-email`}>
+          {l.email}
+        </label>
+        <input
+          class="foxy-input"
+          id={`${id}-forgot-email`}
+          data-foxy="forgot-email"
+          name="email"
+          type="email"
+          autocomplete="username"
+          required
+          maxlength="100"
+          aria-describedby={`${id}-forgot-email-error`}
+        />
+        <p
+          class="foxy-error"
+          id={`${id}-forgot-email-error`}
+          data-foxy="forgot-email-error"
+          hidden
+        ></p>
+      </div>
+      <button type="submit" class="foxy-button">
+        {l.sendReset}
+      </button>
+    </form>
+    <p data-foxy="forgot-sent" hidden>
+      {l.forgotSent}
+    </p>
+    <button type="button" class="foxy-button-link" data-foxy-action="back">
+      {l.backToSignIn}
+    </button>
+  </section>
+
+  <section data-foxy-view="reset" aria-labelledby={`${id}-reset-title`} hidden>
+    <h2
+      class="foxy-heading"
+      id={`${id}-reset-title`}
+      data-foxy="reset-title"
+      tabindex="-1"
+    >
+      {l.resetTitle}
+    </h2>
+    <form class="foxy-form" data-foxy-form="reset" method="post" novalidate>
+      <p class="foxy-hint">{l.resetHint}</p>
+      <div class="foxy-field">
+        <label class="foxy-label" for={`${id}-reset-password`}>
+          {l.newPassword}
+        </label>
+        <input
+          class="foxy-input"
+          id={`${id}-reset-password`}
+          data-foxy="reset-password"
+          name="new-password"
+          type="password"
+          autocomplete="new-password"
+          required
+          maxlength="50"
+          aria-describedby={`${id}-reset-password-error`}
+        />
+        <p
+          class="foxy-error"
+          id={`${id}-reset-password-error`}
+          data-foxy="reset-password-error"
+          hidden
+        ></p>
+      </div>
+      <div class="foxy-field">
+        <label class="foxy-label" for={`${id}-reset-confirm`}>
+          {l.confirmPassword}
+        </label>
+        <input
+          class="foxy-input"
+          id={`${id}-reset-confirm`}
+          data-foxy="reset-confirm"
+          name="confirm-password"
+          type="password"
+          autocomplete="new-password"
+          required
+          maxlength="50"
+          aria-describedby={`${id}-reset-confirm-error`}
+        />
+        <p
+          class="foxy-error"
+          id={`${id}-reset-confirm-error`}
+          data-foxy="reset-confirm-error"
+          hidden
+        ></p>
+      </div>
+      <button type="submit" class="foxy-button">
+        {l.savePassword}
+      </button>
+    </form>
+    <button type="button" class="foxy-button-link" data-foxy-action="skip">
+      {l.skipReset}
+    </button>
+  </section>
+</foxy-astro-sign-in>
+
+<script>
+  import "../elements/sign-in";
+</script>

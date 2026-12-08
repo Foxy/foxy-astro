@@ -1,4 +1,4 @@
-import { build } from "astro";
+import { build, type AstroIntegration } from "astro";
 import {
   mkdir,
   mkdtemp,
@@ -22,6 +22,12 @@ export interface Fixture {
   options: FoxyOptions;
   /** Source files by path relative to `src/pages/`, e.g. `{ "index.astro": "..." }`. */
   pages: Record<string, string>;
+  /** Astro's `base`. Default: none. */
+  base?: string;
+  /** Integrations that run after the Foxy one, e.g. to observe a hook. */
+  integrations?: AstroIntegration[];
+  /** Astro's log level. Default: `"silent"`. */
+  logLevel?: "debug" | "info" | "warn" | "error" | "silent";
 }
 
 /** An error that failed the build; Astro errors carry a `hint` the CLI shows under the message. */
@@ -36,6 +42,9 @@ export type FixtureResult =
 export async function buildFixture({
   options,
   pages,
+  base,
+  integrations = [],
+  logLevel = "silent",
 }: Fixture): Promise<FixtureResult> {
   await mkdir(FIXTURES_DIR, { recursive: true });
   const root = await mkdtemp(join(FIXTURES_DIR, "site-"));
@@ -50,8 +59,9 @@ export async function buildFixture({
         root,
         configFile: false,
         output: "static",
-        logLevel: "silent",
-        integrations: [foxy(options)],
+        logLevel,
+        ...(base === undefined ? {} : { base }),
+        integrations: [foxy(options), ...integrations],
       });
     } catch (error) {
       return {

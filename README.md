@@ -1,6 +1,6 @@
 # @foxy.io/astro
 
-Astro components for selling through a [Foxy](https://www.foxy.io) store's hosted cart.
+Astro components for selling through a [Foxy](https://www.foxy.io) store's hosted cart, plus customer portal components and a members middleware built on the store's Customer API.
 
 ## Installation
 
@@ -27,6 +27,10 @@ export default defineConfig({
 ### `store` (required)
 
 Your Foxy store's `foxycart.com` domain or custom domain, as a bare domain: no protocol, path, port or trailing slash, e.g. `mystore.foxycart.com` or `cart.example.com`.
+
+### `members`
+
+Protects pages on the server and registers the members middleware for you. It takes the middleware's options, except `base` and `fetch`. See [Members middleware](docs/members.md).
 
 ## Foxy's loader
 
@@ -140,6 +144,62 @@ Foxy's [non-product cart parameters](https://www.foxy.io/help/articles/cart-para
 `cart` only takes values that add the product: `"add"`, `"checkout"` or `"checkout_paypal_express"`. `coupon` takes one code or an array of codes.
 
 `utm` takes UTM tags by their full names: `utm={{ utm_source: "newsletter", utm_medium: "email" }}` sends `utm_source` and `utm_medium`.
+
+## Customer portal
+
+The portal components let a visitor sign in, sign up, manage their profile, see orders and subscriptions, and update a saved card, on pages of your own Astro site.
+
+Import the stylesheet once, for example in your layout, then use a component. The store domain comes from the integration's `store` option.
+
+```astro
+---
+import "@foxy.io/astro/portal/styles.css";
+import { SignInForm } from "@foxy.io/astro/portal";
+---
+
+<SignInForm redirect="/account" />
+```
+
+The store needs the customer portal enabled, your site's origin in its allowed origins for the portal, and HTTPS, as [Install and set up](docs/portal.md#install-and-set-up) explains.
+
+Components:
+
+- `SignInForm`: signs a customer in, with a "forgot password" step.
+- `SignUpForm`: creates a customer account, with an hCaptcha check.
+- `SignOutButton`: signs the customer out.
+- `Show`: shows or hides content by sign-in state, subscription or customer attribute.
+- `PaymentMethod`: shows the saved card, and updates or removes it.
+- `CustomerProfile`: your markup. Shows and edits the customer's details.
+- `OrderHistory`: your markup. Lists the customer's orders.
+- `SubscriptionList`: your markup. Lists the customer's subscriptions and handles changes.
+
+The three components marked "your markup" are headless: they render only what you put inside them.
+
+Setup requirements, every prop and hook, examples, styling, events and the browser client are in the [customer portal guide](docs/portal.md). For the headless components, see [Headless components](docs/portal.md#headless-components).
+
+## Members middleware
+
+The middleware protects pages on the server, by sign-in, active subscription or customer attribute. Set it up with the integration's `members` option:
+
+```js
+// astro.config.mjs
+import { defineConfig } from "astro/config";
+import foxy from "@foxy.io/astro";
+
+export default defineConfig({
+  integrations: [
+    foxy({
+      store: "mystore.foxycart.com",
+      members: {
+        signInUrl: "/sign-in",
+        rules: [{ paths: ["/members/*"] }],
+      },
+    }),
+  ],
+});
+```
+
+The options, rule kinds and caveats are in the [members middleware guide](docs/members.md).
 
 ## License
 

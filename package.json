@@ -24,10 +24,16 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./cart": "./src/cart/index.ts"
+    "./cart": "./src/cart/index.ts",
+    "./portal": "./src/portal/index.ts",
+    "./portal/client": "./src/portal/client/index.ts",
+    "./portal/styles.css": "./src/portal/styles.css",
+    "./server": "./src/server/index.ts"
   },
   "files": [
-    "src"
+    "src",
+    "docs",
+    "!src/**/*.test.ts"
   ],
   "publishConfig": {
     "access": "public"
@@ -42,12 +48,14 @@
     "astro": "^7.0.0"
   },
   "dependencies": {
+    "jsonata": "^1.8.7",
     "parse5": "^8.1.1"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@types/node": "^22.20.7",
     "astro": "^7.4.14",
+    "happy-dom": "^21.0.4",
     "prettier": "^3.10.1",
     "prettier-plugin-astro": "^1.1.2",
     "typescript": "^6.0.3",

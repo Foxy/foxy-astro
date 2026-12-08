@@ -1,0 +1,46 @@
+---
+import config from "virtual:@foxy.io/astro/config";
+import { baseFor } from "../client/client";
+import { mergeLabels } from "../labels";
+
+/** The store is the `store` option of the integration, so there is no prop for it. */
+interface Props {
+  /** Where to go after signing out: a path or address on this site, unless `allowExternalRedirect`. */
+  redirect?: string;
+  /** Lets `redirect` be an http(s) address on another site. */
+  allowExternalRedirect?: boolean;
+  storage?: "cookie" | "local";
+  labels?: Record<string, string>;
+  class?: string;
+  /** Leaves out the default styles, so the site styles the elements itself. */
+  unstyled?: boolean;
+}
+
+const {
+  redirect,
+  allowExternalRedirect = false,
+  storage,
+  labels,
+  unstyled,
+  class: className,
+} = Astro.props;
+---
+
+<foxy-astro-sign-out
+  class={className}
+  base={baseFor(config.storeDomain)}
+  storage={storage}
+  labels={labels ? JSON.stringify(labels) : undefined}
+  redirect={redirect}
+  allow-external-redirect={allowExternalRedirect ? "" : undefined}
+  data-foxy-cloak
+  data-foxy-unstyled={unstyled ? "" : undefined}
+>
+  <button type="button">
+    <slot>{mergeLabels(labels).signOut}</slot>
+  </button>
+</foxy-astro-sign-out>
+
+<script>
+  import "../elements/sign-out";
+</script>

@@ -1,0 +1,40 @@
+---
+import config from "virtual:@foxy.io/astro/config";
+import { baseFor } from "../client/client";
+import { checkSlot, reportSlotError } from "../headless";
+
+/** The store is the `store` option of the integration, so there is no prop for it. */
+interface Props {
+  /** Orders to load per request. Defaults to 10; values are kept between 1 and 300. */
+  pageSize?: number;
+  storage?: "cookie" | "local";
+  labels?: Record<string, string>;
+  class?: string;
+}
+
+const { pageSize = 10, storage, labels, class: className } = Astro.props;
+
+const slot = Astro.slots.has("default")
+  ? await Astro.slots.render("default")
+  : "";
+reportSlotError(
+  checkSlot(slot, { component: "OrderHistory", page: Astro.url.pathname }),
+  import.meta.env.DEV || Astro.isPrerendered,
+);
+---
+
+<foxy-astro-orders
+  class={className}
+  base={baseFor(config.storeDomain)}
+  storage={storage}
+  labels={labels ? JSON.stringify(labels) : undefined}
+  page-size={String(pageSize)}
+  data-foxy-cloak
+  hidden
+>
+  <Fragment set:html={slot} />
+</foxy-astro-orders>
+
+<script>
+  import "../elements/orders";
+</script>

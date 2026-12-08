@@ -1,0 +1,143 @@
+---
+import { CustomerProfile } from "@foxy.io/astro/portal";
+---
+
+<CustomerProfile>
+  <p data-foxy-live role="status" aria-live="polite"></p>
+  <div data-foxy="content">
+    <section aria-labelledby="profile-title">
+      <h2 id="profile-title">Your profile</h2>
+      <div data-foxy="summary-name"></div>
+      <div data-foxy="summary-email"></div>
+      <form data-foxy-form="profile" method="post" novalidate>
+        <div>
+          <label for="profile-first-name">First name</label>
+          <input
+            id="profile-first-name"
+            data-foxy="first-name"
+            name="first_name"
+            type="text"
+            autocomplete="given-name"
+            maxlength="50"
+            aria-describedby="profile-first-name-error"
+          />
+          <p
+            id="profile-first-name-error"
+            data-foxy="first-name-error"
+            hidden
+          ></p>
+        </div>
+        <div>
+          <label for="profile-last-name">Last name</label>
+          <input
+            id="profile-last-name"
+            data-foxy="last-name"
+            name="last_name"
+            type="text"
+            autocomplete="family-name"
+            maxlength="50"
+            aria-describedby="profile-last-name-error"
+          />
+          <p
+            id="profile-last-name-error"
+            data-foxy="last-name-error"
+            hidden
+          ></p>
+        </div>
+        <div>
+          <label for="profile-email">Email</label>
+          <input
+            id="profile-email"
+            data-foxy="email"
+            name="email"
+            type="email"
+            autocomplete="email"
+            required
+            maxlength="100"
+            aria-describedby="profile-email-error"
+          />
+          <p id="profile-email-error" data-foxy="email-error" hidden></p>
+        </div>
+        <p>To change your email, also enter your current password.</p>
+        <div>
+          <label for="profile-profile-password">Current password</label>
+          <input
+            id="profile-profile-password"
+            data-foxy="profile-password"
+            name="current-password"
+            type="password"
+            autocomplete="current-password"
+            maxlength="50"
+            aria-describedby="profile-profile-password-error"
+          />
+          <p
+            id="profile-profile-password-error"
+            data-foxy="profile-password-error"
+            hidden
+          ></p>
+        </div>
+        <button type="submit">Save changes</button>
+      </form>
+    </section>
+    <section aria-labelledby="profile-password-title">
+      <h2 id="profile-password-title">Change password</h2>
+      <form data-foxy-form="password" method="post" novalidate>
+        <div>
+          <label for="profile-current-password">Current password</label>
+          <input
+            id="profile-current-password"
+            data-foxy="current-password"
+            name="current-password"
+            type="password"
+            autocomplete="current-password"
+            required
+            maxlength="50"
+            aria-describedby="profile-current-password-error"
+          />
+          <p
+            id="profile-current-password-error"
+            data-foxy="current-password-error"
+            hidden
+          ></p>
+        </div>
+        <div>
+          <label for="profile-new-password">New password</label>
+          <input
+            id="profile-new-password"
+            data-foxy="new-password"
+            name="new-password"
+            type="password"
+            autocomplete="new-password"
+            required
+            maxlength="50"
+            aria-describedby="profile-new-password-error"
+          />
+          <p
+            id="profile-new-password-error"
+            data-foxy="new-password-error"
+            hidden
+          ></p>
+        </div>
+        <div>
+          <label for="profile-confirm-password">Confirm new password</label>
+          <input
+            id="profile-confirm-password"
+            data-foxy="confirm-password"
+            name="confirm-password"
+            type="password"
+            autocomplete="new-password"
+            required
+            maxlength="50"
+            aria-describedby="profile-confirm-password-error"
+          />
+          <p
+            id="profile-confirm-password-error"
+            data-foxy="confirm-password-error"
+            hidden
+          ></p>
+        </div>
+        <button type="submit">Change password</button>
+      </form>
+    </section>
+  </div>
+</CustomerProfile>

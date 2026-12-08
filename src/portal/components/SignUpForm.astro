@@ -1,0 +1,207 @@
+---
+import config from "virtual:@foxy.io/astro/config";
+import { baseFor } from "../client/client";
+import { mergeLabels } from "../labels";
+
+// The form stays hidden until the store's settings say sign-up is on. A
+// signed-in customer sees nothing, so a page need not wrap it in
+// <Show when="signed-out">, though it may.
+/** The store is the `store` option of the integration, so there is no prop for it. */
+interface Props {
+  /**
+   * Where to go after signing up, unless the URL has a same-site `?redirect=`
+   * path. A path or address on this site, unless `allowExternalRedirect`.
+   */
+  redirect?: string;
+  /** Lets `redirect` be an http(s) address on another site. Never applies to `?redirect=`. */
+  allowExternalRedirect?: boolean;
+  storage?: "cookie" | "local";
+  labels?: Record<string, string>;
+  class?: string;
+  /** Leaves out the default styles, so the site styles the elements itself. */
+  unstyled?: boolean;
+}
+
+const {
+  redirect,
+  allowExternalRedirect = false,
+  storage,
+  labels,
+  unstyled,
+  class: className,
+} = Astro.props;
+
+const l = mergeLabels(labels);
+// Ids must stay unique when a page has more than one form.
+const id = `foxy-sign-up-${crypto.randomUUID().slice(0, 8)}`;
+---
+
+<foxy-astro-sign-up
+  class:list={["foxy-portal", className]}
+  base={baseFor(config.storeDomain)}
+  storage={storage}
+  labels={labels ? JSON.stringify(labels) : undefined}
+  redirect={redirect}
+  allow-external-redirect={allowExternalRedirect ? "" : undefined}
+  data-foxy-cloak
+  data-foxy-unstyled={unstyled ? "" : undefined}
+  hidden
+>
+  <p data-foxy-live role="status" aria-live="polite"></p>
+
+  <div data-foxy="content">
+    <section aria-labelledby={`${id}-title`}>
+      <h2 class="foxy-heading" id={`${id}-title`} data-foxy="signup-title">
+        {l.signUpTitle}
+      </h2>
+      <form class="foxy-form" data-foxy-form="signup" method="post" novalidate>
+        <div class="foxy-field">
+          <label class="foxy-label" for={`${id}-first-name`}>
+            {l.firstName}
+          </label>
+          <input
+            class="foxy-input"
+            id={`${id}-first-name`}
+            data-foxy="signup-first-name"
+            name="first_name"
+            type="text"
+            autocomplete="given-name"
+            maxlength="50"
+            aria-describedby={`${id}-first-name-error`}
+          />
+          <p
+            class="foxy-error"
+            id={`${id}-first-name-error`}
+            data-foxy="signup-first-name-error"
+            hidden
+          ></p>
+        </div>
+        <div class="foxy-field">
+          <label class="foxy-label" for={`${id}-last-name`}>
+            {l.lastName}
+          </label>
+          <input
+            class="foxy-input"
+            id={`${id}-last-name`}
+            data-foxy="signup-last-name"
+            name="last_name"
+            type="text"
+            autocomplete="family-name"
+            maxlength="50"
+            aria-describedby={`${id}-last-name-error`}
+          />
+          <p
+            class="foxy-error"
+            id={`${id}-last-name-error`}
+            data-foxy="signup-last-name-error"
+            hidden
+          ></p>
+        </div>
+        <div class="foxy-field">
+          <label class="foxy-label" for={`${id}-email`}>
+            {l.email}
+          </label>
+          <input
+            class="foxy-input"
+            id={`${id}-email`}
+            data-foxy="signup-email"
+            name="email"
+            type="email"
+            autocomplete="email"
+            required
+            maxlength="100"
+            aria-describedby={`${id}-email-error`}
+          />
+          <p
+            class="foxy-error"
+            id={`${id}-email-error`}
+            data-foxy="signup-email-error"
+            hidden
+          ></p>
+        </div>
+        <div class="foxy-field">
+          <label class="foxy-label" for={`${id}-password`}>
+            {l.password}
+          </label>
+          <input
+            class="foxy-input"
+            id={`${id}-password`}
+            data-foxy="signup-password"
+            name="new-password"
+            type="password"
+            autocomplete="new-password"
+            required
+            maxlength="50"
+            aria-describedby={`${id}-password-error`}
+          />
+          <p
+            class="foxy-error"
+            id={`${id}-password-error`}
+            data-foxy="signup-password-error"
+            hidden
+          ></p>
+        </div>
+        <div class="foxy-field">
+          <label class="foxy-label" for={`${id}-confirm`}>
+            {l.repeatPassword}
+          </label>
+          <input
+            class="foxy-input"
+            id={`${id}-confirm`}
+            data-foxy="signup-confirm"
+            name="confirm-password"
+            type="password"
+            autocomplete="new-password"
+            required
+            maxlength="50"
+            aria-describedby={`${id}-confirm-error`}
+          />
+          <p
+            class="foxy-error"
+            id={`${id}-confirm-error`}
+            data-foxy="signup-confirm-error"
+            hidden
+          ></p>
+        </div>
+        <div class="foxy-field" data-foxy="terms" hidden>
+          <label class="foxy-label foxy-checkbox" for={`${id}-terms`}>
+            <input
+              class="foxy-input"
+              id={`${id}-terms`}
+              data-foxy="signup-terms"
+              name="terms"
+              type="checkbox"
+              aria-describedby={`${id}-terms-error`}
+            />{" "}
+            {l.termsAccept}
+          </label>{" "}
+          <a
+            class="foxy-link"
+            data-foxy="signup-terms-link"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {l.termsLink}
+          </a>
+          <p
+            class="foxy-error"
+            id={`${id}-terms-error`}
+            data-foxy="signup-terms-error"
+            hidden
+          ></p>
+        </div>
+        <div data-foxy="signup-captcha"></div>
+        <button type="submit" class="foxy-button">
+          {l.signUp}
+        </button>
+      </form>
+      <p data-foxy="signup-done" hidden>
+        {l.accountCreated}
+      </p>
+    </section>
+  </div>
+</foxy-astro-sign-up>
+
+<script>
+  import "../elements/sign-up";
+</script>
