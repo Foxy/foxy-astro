@@ -13,6 +13,7 @@ import { getClient } from "../client/client";
 import { writeSession } from "../client/cookies";
 import SubscriptionList from "../components/SubscriptionList.astro";
 import { defaultLabels as L } from "../labels";
+import { readmeSlot } from "../../../test/readme-slot";
 import { FoxySubscriptions } from "./subscriptions";
 
 // Tuesday, noon UTC.
@@ -116,9 +117,13 @@ function wipeCookies() {
   vi.advanceTimersByTime(5);
 }
 
-async function rendered(props: Record<string, unknown> = {}) {
+async function rendered(
+  props: Record<string, unknown> = {},
+  slots: Record<string, string> = {},
+) {
   const html = await container.renderToString(SubscriptionList, {
     props: { store: "shop.example.com", ...props },
+    slots: { default: readmeSlot("SubscriptionList"), ...slots },
   });
   const template = document.createElement("template");
   template.innerHTML = html;
@@ -130,15 +135,22 @@ async function rendered(props: Record<string, unknown> = {}) {
   return element;
 }
 
-async function mount(props: Record<string, unknown> = {}) {
+async function mount(
+  props: Record<string, unknown> = {},
+  slots: Record<string, string> = {},
+) {
   const element = document.importNode(
-    await rendered(props),
+    await rendered(props, slots),
     true,
   ) as HTMLElement;
   element.setAttribute("base", base);
   document.body.append(element);
   return element;
 }
+
+/** A slot with the required hooks only, around the given row markup. */
+const withRow = (row: string, extra = "") =>
+  `<ul data-foxy="rows"></ul><template data-foxy="row">${row}</template>${extra}`;
 
 const $ = <T extends HTMLElement = HTMLElement>(
   element: Element,
@@ -162,9 +174,12 @@ async function revealed(element: Element) {
   );
 }
 
-async function mountSignedIn(props: Record<string, unknown> = {}) {
+async function mountSignedIn(
+  props: Record<string, unknown> = {},
+  slots: Record<string, string> = {},
+) {
   signedInSession();
-  const element = await mount(props);
+  const element = await mount(props, slots);
   await revealed(element);
   return element;
 }
@@ -300,16 +315,23 @@ describe("SubscriptionList markup", () => {
     expect($(element, "empty").textContent?.trim()).toBe(L.noSubscriptions);
   });
 
-  it("takes its labels from the labels prop", async () => {
+  it("passes the labels prop to the element", async () => {
     const element = await rendered({
-      labels: { subscriptionsTitle: "My plans", editSubscription: "Modify" },
+      labels: { subscriptionsTitle: "My plans" },
     });
-    expect(element.querySelector("h2")!.textContent).toBe("My plans");
+    expect(JSON.parse(element.getAttribute("labels")!)).toEqual({
+      subscriptionsTitle: "My plans",
+    });
+  });
+
+  it("renders the site's markup as given", async () => {
+    const element = await rendered(
+      {},
+      { default: withRow('<li class="mine"></li>') },
+    );
     expect(
-      $<HTMLTemplateElement>(element, "row")
-        .content.querySelector('[data-foxy-field="edit"]')!
-        .textContent?.trim(),
-    ).toBe("Modify");
+      $<HTMLTemplateElement>(element, "row").content.querySelector("li.mine"),
+    ).not.toBeNull();
   });
 });
 
@@ -681,11 +703,18 @@ describe("foxy-astro-subscriptions: hosted links", () => {
     },
   );
 
-  it("keeps the link text from the page", async () => {
-    const element = await mountSignedIn({
-      labels: { updateBilling: "Change card" },
-    });
-    expect(textOf(rows(element)[0], "billing")!.trim()).toBe("Change card");
+  it("keeps the link text from the page, and labels an empty link", async () => {
+    const element = await mountSignedIn(
+      { labels: { updateBilling: "Change card", changeItems: "Items" } },
+      {
+        default: withRow(
+          '<li><a data-foxy-field="billing"></a><a data-foxy-field="modify">Mine</a></li>',
+        ),
+      },
+    );
+    const row = rows(element)[0];
+    expect(textOf(row, "billing")).toBe("Change card");
+    expect(textOf(row, "modify")).toBe("Mine");
   });
 });
 
@@ -819,6 +848,50 @@ describe("foxy-astro-subscriptions: editing", () => {
     await openEdit(element);
     fieldOf(rows(element)[0], "edit")!.click();
     await vi.waitFor(() => expect(element.querySelector("form")).toBeNull());
+  });
+});
+
+describe("foxy-astro-subscriptions: markup with only the required hooks", () => {
+  it("works with only the required hooks", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    subscriptions = [sub(1), sub(2, { is_active: false })];
+    const element = await mountSignedIn(
+      {},
+      { default: withRow('<li><b data-foxy-field="status"></b></li>') },
+    );
+    expect(rows(element).map((row) => textOf(row, "status"))).toEqual([
+      L.subscriptionActive,
+      L.subscriptionInactive,
+    ]);
+    expect(element.hidden).toBe(false);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it("edits without the optional form hooks", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const element = await mountSignedIn(
+      {},
+      {
+        default: withRow(
+          '<li><button type="button" data-foxy-field="edit">Edit</button></li>',
+          '<template data-foxy="edit-form"><form data-foxy-form="subscription"><select data-foxy="frequency"></select><button type="submit">Save</button></form></template>',
+        ),
+      },
+    );
+    fieldOf(rows(element)[0], "edit")!.click();
+    await vi.waitFor(() =>
+      expect(element.querySelector("form")).not.toBeNull(),
+    );
+    const form = element.querySelector("form")!;
+    expect(frequency(element).value).toBe("1m");
+    frequency(element).value = "2w";
+    submit(form);
+    await vi.waitFor(() => expect(patches.length).toBe(1));
+    expect(patches[0]).toEqual({
+      path: "/subscriptions/1",
+      body: { frequency: "2w" },
+    });
+    expect(error).not.toHaveBeenCalled();
   });
 });
 

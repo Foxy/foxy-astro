@@ -322,39 +322,118 @@ import { OrderHistory } from "@foxy.io/astro/portal";
 import { SubscriptionList } from "@foxy.io/astro/portal";
 ---
 
-<SubscriptionList />
-```
-
-With a custom row:
-
-```astro
----
-import { SubscriptionList } from "@foxy.io/astro/portal";
----
-
 <SubscriptionList>
-  <template slot="row" data-foxy="row">
-    <li class="my-subscription">
-      <span data-foxy-field="status"></span>
-      <span data-foxy-field="frequency"></span>
-      <span data-foxy-field="next-date">
-        <time data-foxy-field="next-date-value"></time>
-      </span>
-      <button type="button" data-foxy-field="edit">
-        Change
-      </button>
+  <h2>Your subscriptions</h2>
+  <p data-foxy-live role="status" aria-live="polite"></p>
+  <p data-foxy="empty" hidden>
+    You have no subscriptions yet.
+  </p>
+  <ul data-foxy="rows"></ul>
+  <template data-foxy="row">
+    <li>
+      <ul data-foxy-field="items"></ul>
+      <p data-foxy-field="status"></p>
+      <p>
+        Frequency: <span data-foxy-field="frequency"></span>
+      </p>
+      <p data-foxy-field="next-date">
+        Next payment: <time data-foxy-field="next-date-value"></time>
+      </p>
+      <p data-foxy-field="total">
+        Total: <span data-foxy-field="total-value"></span>
+      </p>
+      <div>
+        <a data-foxy-field="billing">Update billing</a>
+      </div>
+      <div>
+        <a data-foxy-field="cancel">Cancel subscription</a>
+      </div>
+      <div>
+        <a data-foxy-field="modify">Change items</a>
+      </div>
+      <div>
+        <button type="button" data-foxy-field="edit">
+          Edit subscription
+        </button>
+      </div>
       <div data-foxy-field="edit-form"></div>
     </li>
+  </template>
+  <template data-foxy="edit-form">
+    <form data-foxy-form="subscription" method="post" novalidate>
+      <div data-foxy="frequency-field">
+        <label data-foxy="frequency-label">Frequency</label>
+        <select
+          data-foxy="frequency"
+          name="frequency"
+          aria-describedby="foxy-subscription-frequency-error"
+        ></select>
+        <p
+          id="foxy-subscription-frequency-error"
+          data-foxy="frequency-error"
+          hidden
+        ></p>
+      </div>
+      <div data-foxy="next-date-field">
+        <label data-foxy="next-date-label">Next payment date</label>
+        <input
+          data-foxy="next-date"
+          name="next_transaction_date"
+          type="date"
+          aria-describedby="foxy-subscription-next-date-error"
+        />
+        <p
+          id="foxy-subscription-next-date-error"
+          data-foxy="next-date-error"
+          hidden
+        ></p>
+      </div>
+      <div>
+        <button type="submit">Save</button>
+      </div>
+      <div>
+        <button type="button" data-foxy="edit-close">
+          Close
+        </button>
+      </div>
+    </form>
   </template>
 </SubscriptionList>
 ```
 
+| Hook                                | Required                        | What it does                                                                                                                                                                            |
+| ----------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `data-foxy="rows"`                  | yes                             | The list the subscriptions go in. The element empties it and adds one copy of the row for each subscription, active ones first.                                                         |
+| `<template data-foxy="row">`        | yes                             | One element, outside `rows`, copied for each subscription.                                                                                                                              |
+| `<template data-foxy="edit-form">`  | when the row has an edit button | Holds a `<form data-foxy-form="subscription">` with a `data-foxy="frequency"` select and/or a `data-foxy="next-date"` date input. A copy goes into the row being edited, one at a time. |
+| `data-foxy="empty"`                 | no                              | Shown when the customer has no subscriptions. Hidden otherwise.                                                                                                                         |
+| `data-foxy-live`                    | no                              | Gets the message when subscriptions cannot be loaded or a change is not saved, and is emptied otherwise. Use `role="status"` and `aria-live="polite"`.                                  |
+| `data-foxy-field="items"`           | no                              | Gets one `<li>` for each item of the subscription, so use a list. It is hidden when there are no items.                                                                                 |
+| `data-foxy-field="status"`          | no                              | Gets the status: active, inactive, payment failed, or the end date.                                                                                                                     |
+| `data-foxy-field="frequency"`       | no                              | Gets the frequency in words, for example "Every month".                                                                                                                                 |
+| `data-foxy-field="next-date"`       | no                              | The next payment. Hidden unless the subscription is active and has a next date.                                                                                                         |
+| `data-foxy-field="next-date-value"` | no                              | Gets the next payment date, formatted for the page language. A `<time>` element also gets its `datetime` attribute.                                                                     |
+| `data-foxy-field="total"`           | no                              | The subscription total. Hidden when the subscription has none.                                                                                                                          |
+| `data-foxy-field="total-value"`     | no                              | Gets the total, with its currency.                                                                                                                                                      |
+| `data-foxy-field="billing"`         | no                              | A link to update billing. The element sets its `href`, and its text when it has none. It is removed when there is no link.                                                              |
+| `data-foxy-field="cancel"`          | no                              | A link to cancel the subscription. Same behaviour as `billing`. It is removed for inactive subscriptions and ones that already have an end date.                                        |
+| `data-foxy-field="modify"`          | no                              | A link to change the items. Same behaviour as `billing`.                                                                                                                                |
+| `data-foxy-field="edit"`            | no                              | A button that opens or closes the edit form. It gets `aria-expanded`, and is removed for inactive subscriptions.                                                                        |
+| `data-foxy-field="edit-form"`       | no                              | Where the edit form goes. Without it, the form goes at the end of the row.                                                                                                              |
+| `data-foxy="frequency-field"`       | no                              | Wraps the frequency control. Removed when the store allows no frequency change.                                                                                                         |
+| `data-foxy="frequency-label"`       | no                              | Gets `for`, pointing at the frequency select.                                                                                                                                           |
+| `data-foxy="frequency-error"`       | no                              | Gets the error for the frequency. Hidden when there is none.                                                                                                                            |
+| `data-foxy="next-date-field"`       | no                              | Wraps the date control. Removed when the store allows no date change.                                                                                                                   |
+| `data-foxy="next-date-label"`       | no                              | Gets `for`, pointing at the date input.                                                                                                                                                 |
+| `data-foxy="next-date-error"`       | no                              | Gets the error for the date. Hidden when there is none.                                                                                                                                 |
+| `data-foxy="edit-close"`            | no                              | A button that closes the form.                                                                                                                                                          |
+
 - Lists up to 300 subscriptions and says so when it cuts the list.
 - Edit (frequency and next payment date) is offered for active subscriptions only, within the store's rules. When the store refuses a change, its message is shown.
+- The edit form needs at least one of the `frequency` and `next-date` controls. With neither, the build fails when the row has an edit button.
 - Near midnight, the component's limits on the next date can be up to one day stricter than the store's.
 - In allowed-days rules, the component accepts Sunday as 0 or 7.
 - Dates are shown as the store's calendar dates.
-- A custom row is a `<template slot="row" data-foxy="row">` holding one `<li>`, as in OrderHistory. Editing needs an element marked `data-foxy-field="edit"` to open the form. An element marked `data-foxy-field="edit-form"` is optional: the form goes inside it, or at the end of the row when there is none. Without such a template, the default row is used.
 
 #### PaymentMethod
 

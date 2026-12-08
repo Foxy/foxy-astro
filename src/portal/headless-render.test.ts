@@ -7,7 +7,9 @@ import { runTogether } from "../../test/inline-spacing";
 import { readmeSlot } from "../../test/readme-slot";
 import NestedOrders from "../../test/fixtures/headless/NestedOrders.astro";
 import OrderHistoryExample from "../../test/fixtures/readme/OrderHistory.astro";
+import SubscriptionListExample from "../../test/fixtures/readme/SubscriptionList.astro";
 import OrderHistory from "./components/OrderHistory.astro";
+import SubscriptionList from "./components/SubscriptionList.astro";
 import type { HeadlessName } from "./headless";
 
 type Component = Parameters<AstroContainer["renderToString"]>[0];
@@ -26,12 +28,19 @@ const MINIMAL: Record<HeadlessName, string> = {
   OrderHistory:
     '<ul data-foxy="rows"></ul><template data-foxy="row"><li></li></template>',
   CustomerProfile: "",
-  SubscriptionList: "",
+  SubscriptionList:
+    '<ul data-foxy="rows"></ul><template data-foxy="row"><li></li></template>',
 };
 
 /** Each row: the component's name, the component, the element it renders, its README fixture. */
 const COMPONENTS: [HeadlessName, Component, string, Component][] = [
   ["OrderHistory", OrderHistory, "foxy-astro-orders", OrderHistoryExample],
+  [
+    "SubscriptionList",
+    SubscriptionList,
+    "foxy-astro-subscriptions",
+    SubscriptionListExample,
+  ],
 ];
 
 async function dom(html: string) {

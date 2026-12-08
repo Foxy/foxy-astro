@@ -1,138 +1,38 @@
 ---
 import config from "virtual:@foxy.io/astro/config";
 import { baseFor } from "../client/client";
-import { mergeLabels } from "../labels";
+import { checkSlot, reportSlotError } from "../headless";
 
 /** The store is the `store` option of the integration, so there is no prop for it. */
 interface Props {
   storage?: "cookie" | "local";
   labels?: Record<string, string>;
   class?: string;
-  /** Leaves out the default styles, so the site styles the elements itself. */
-  unstyled?: boolean;
 }
 
-const { storage, labels, unstyled, class: className } = Astro.props;
+const { storage, labels, class: className } = Astro.props;
 
-const l = mergeLabels(labels);
+const slot = Astro.slots.has("default")
+  ? await Astro.slots.render("default")
+  : "";
+reportSlotError(
+  checkSlot(slot, {
+    component: "SubscriptionList",
+    page: Astro.url.pathname,
+  }),
+  import.meta.env.DEV || Astro.isPrerendered,
+);
 ---
 
 <foxy-astro-subscriptions
-  class:list={["foxy-portal", "foxy-subscriptions", className]}
+  class={className}
   base={baseFor(config.storeDomain)}
   storage={storage}
   labels={labels ? JSON.stringify(labels) : undefined}
   data-foxy-cloak
-  data-foxy-unstyled={unstyled ? "" : undefined}
   hidden
 >
-  <h2 class="foxy-title foxy-heading">{l.subscriptionsTitle}</h2>
-  <p class="foxy-message" data-foxy-live role="status" aria-live="polite"></p>
-  <p class="foxy-empty" data-foxy="empty" hidden>
-    {l.noSubscriptions}
-  </p>
-  <ul class="foxy-subscriptions-list foxy-list" data-foxy="rows"></ul>
-
-  {/* A template passed in the "row" slot comes first, so it wins. Its row must be an <li>, because the rows container is a <ul>. It needs an element with data-foxy-field="edit" to offer editing. An element with data-foxy-field="edit-form" is optional: the form goes inside it, or at the end of the row when there is none. */}
-  <div data-foxy="custom-row" hidden>
-    <slot name="row" />
-  </div>
-  <template data-foxy="row">
-    <li class="foxy-subscription foxy-list-item">
-      <ul
-        class="foxy-subscription-items foxy-list"
-        data-foxy-field="items"
-      ></ul>
-      <p class="foxy-subscription-status" data-foxy-field="status"></p>
-      <p class="foxy-subscription-frequency">
-        <span class="foxy-subscription-term">{l.frequency}</span>{" "}
-        <span data-foxy-field="frequency"></span>
-      </p>
-      <p class="foxy-subscription-next" data-foxy-field="next-date">
-        <span class="foxy-subscription-term">{l.nextPaymentDate}</span>{" "}
-        <time data-foxy-field="next-date-value"></time>
-      </p>
-      <p class="foxy-subscription-total" data-foxy-field="total">
-        <span class="foxy-subscription-term">{l.subscriptionTotal}</span>{" "}
-        <span data-foxy-field="total-value"></span>
-      </p>
-      <p class="foxy-subscription-actions">
-        <a class="foxy-link" data-foxy-field="billing">
-          {l.updateBilling}
-        </a>{" "}
-        <a class="foxy-link" data-foxy-field="cancel">
-          {l.cancelSubscription}
-        </a>{" "}
-        <a class="foxy-link" data-foxy-field="modify">
-          {l.changeItems}
-        </a>{" "}
-        <button
-          type="button"
-          class="foxy-button foxy-button--secondary"
-          data-foxy-field="edit"
-        >
-          {l.editSubscription}
-        </button>
-      </p>
-      <div class="foxy-subscription-edit" data-foxy-field="edit-form"></div>
-    </li>
-  </template>
-
-  {/* Copied into the row being edited, one at a time. */}
-  <template data-foxy="edit-form">
-    <form
-      class="foxy-form"
-      data-foxy-form="subscription"
-      method="post"
-      novalidate
-    >
-      <div class="foxy-field" data-foxy="frequency-field">
-        <label class="foxy-label" data-foxy="frequency-label">
-          {l.frequency}
-        </label>
-        <select
-          class="foxy-input"
-          data-foxy="frequency"
-          name="frequency"
-          aria-describedby="foxy-subscription-frequency-error"
-        ></select>
-        <p
-          class="foxy-field-error foxy-error"
-          id="foxy-subscription-frequency-error"
-          data-foxy="frequency-error"
-          hidden
-        ></p>
-      </div>
-      <div class="foxy-field" data-foxy="next-date-field">
-        <label class="foxy-label" data-foxy="next-date-label">
-          {l.nextPaymentDate}
-        </label>
-        <input
-          class="foxy-input"
-          data-foxy="next-date"
-          name="next_transaction_date"
-          type="date"
-          aria-describedby="foxy-subscription-next-date-error"
-        />
-        <p
-          class="foxy-field-error foxy-error"
-          id="foxy-subscription-next-date-error"
-          data-foxy="next-date-error"
-          hidden
-        ></p>
-      </div>
-      <button type="submit" class="foxy-button">
-        {l.saveSubscription}
-      </button>{" "}
-      <button
-        type="button"
-        class="foxy-button foxy-button--secondary"
-        data-foxy="edit-close"
-      >
-        {l.closeEdit}
-      </button>
-    </form>
-  </template>
+  <Fragment set:html={slot} />
 </foxy-astro-subscriptions>
 
 <script>

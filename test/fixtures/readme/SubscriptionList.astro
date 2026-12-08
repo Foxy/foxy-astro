@@ -1,0 +1,81 @@
+---
+import { SubscriptionList } from "@foxy.io/astro/portal";
+---
+
+<SubscriptionList>
+  <h2>Your subscriptions</h2>
+  <p data-foxy-live role="status" aria-live="polite"></p>
+  <p data-foxy="empty" hidden>
+    You have no subscriptions yet.
+  </p>
+  <ul data-foxy="rows"></ul>
+  <template data-foxy="row">
+    <li>
+      <ul data-foxy-field="items"></ul>
+      <p data-foxy-field="status"></p>
+      <p>
+        Frequency: <span data-foxy-field="frequency"></span>
+      </p>
+      <p data-foxy-field="next-date">
+        Next payment: <time data-foxy-field="next-date-value"></time>
+      </p>
+      <p data-foxy-field="total">
+        Total: <span data-foxy-field="total-value"></span>
+      </p>
+      <div>
+        <a data-foxy-field="billing">Update billing</a>
+      </div>
+      <div>
+        <a data-foxy-field="cancel">Cancel subscription</a>
+      </div>
+      <div>
+        <a data-foxy-field="modify">Change items</a>
+      </div>
+      <div>
+        <button type="button" data-foxy-field="edit">
+          Edit subscription
+        </button>
+      </div>
+      <div data-foxy-field="edit-form"></div>
+    </li>
+  </template>
+  <template data-foxy="edit-form">
+    <form data-foxy-form="subscription" method="post" novalidate>
+      <div data-foxy="frequency-field">
+        <label data-foxy="frequency-label">Frequency</label>
+        <select
+          data-foxy="frequency"
+          name="frequency"
+          aria-describedby="foxy-subscription-frequency-error"
+        ></select>
+        <p
+          id="foxy-subscription-frequency-error"
+          data-foxy="frequency-error"
+          hidden
+        ></p>
+      </div>
+      <div data-foxy="next-date-field">
+        <label data-foxy="next-date-label">Next payment date</label>
+        <input
+          data-foxy="next-date"
+          name="next_transaction_date"
+          type="date"
+          aria-describedby="foxy-subscription-next-date-error"
+        />
+        <p
+          id="foxy-subscription-next-date-error"
+          data-foxy="next-date-error"
+          hidden
+        ></p>
+      </div>
+      <div>
+        <button type="submit">Save</button>
+      </div>
+      <div>
+        <button type="button" data-foxy="edit-close">
+          Close
+        </button>
+      </div>
+    </form>
+  </template>
+</SubscriptionList>

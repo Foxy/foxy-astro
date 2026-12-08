@@ -8,7 +8,6 @@ import Show from "./components/Show.astro";
 import SignInForm from "./components/SignInForm.astro";
 import SignOutButton from "./components/SignOutButton.astro";
 import SignUpForm from "./components/SignUpForm.astro";
-import SubscriptionList from "./components/SubscriptionList.astro";
 
 type Component = Parameters<AstroContainer["renderToString"]>[0];
 
@@ -42,33 +41,6 @@ describe.each([[false], [true]])("with unstyled %s", (unstyled) => {
       "summary-email",
     );
   });
-
-  it("keeps a space between each subscription term and its value", async () => {
-    const content = await render(SubscriptionList, { unstyled });
-    const row = content.querySelector<HTMLTemplateElement>(
-      'template[data-foxy="row"]',
-    )!.content;
-    const terms = row.querySelectorAll(".foxy-subscription-term");
-    expect(terms).toHaveLength(3);
-    for (const term of terms) {
-      expect(followedBySpace(term), term.textContent ?? "").toBe(true);
-      expect(term.nextElementSibling).not.toBeNull();
-    }
-  });
-});
-
-describe("with a translated label", () => {
-  it("adds no punctuation of its own, so a label can bring its own", async () => {
-    const content = await render(SubscriptionList, {
-      labels: { frequency: "Frecuencia:" },
-    });
-    const row = content.querySelector<HTMLTemplateElement>(
-      'template[data-foxy="row"]',
-    )!.content;
-    const term = row.querySelector(".foxy-subscription-term")!;
-    expect(term.textContent).toBe("Frecuencia:");
-    expect(term.nextSibling?.textContent).toMatch(/^\s+$/);
-  });
 });
 
 describe.each([
@@ -76,7 +48,6 @@ describe.each([
   ["SignUpForm", SignUpForm, {}],
   ["SignOutButton", SignOutButton, {}],
   ["CustomerProfile", CustomerProfile, {}],
-  ["SubscriptionList", SubscriptionList, {}],
   ["PaymentMethod", PaymentMethod, {}],
   ["Show", Show, { when: "signed-in" }],
 ] as [string, Component, Record<string, unknown>][])(

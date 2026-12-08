@@ -8,7 +8,6 @@ import Show from "./components/Show.astro";
 import SignInForm from "./components/SignInForm.astro";
 import SignOutButton from "./components/SignOutButton.astro";
 import SignUpForm from "./components/SignUpForm.astro";
-import SubscriptionList from "./components/SubscriptionList.astro";
 
 type Component = Parameters<AstroContainer["renderToString"]>[0];
 
@@ -17,7 +16,6 @@ const COMPONENTS: [string, Component, string, Record<string, unknown>][] = [
   ["SignUpForm", SignUpForm, "foxy-astro-sign-up", {}],
   ["SignOutButton", SignOutButton, "foxy-astro-sign-out", {}],
   ["CustomerProfile", CustomerProfile, "foxy-astro-profile", {}],
-  ["SubscriptionList", SubscriptionList, "foxy-astro-subscriptions", {}],
   ["PaymentMethod", PaymentMethod, "foxy-astro-payment-method", {}],
   ["Show", Show, "foxy-astro-show", { when: "signed-in" }],
 ];
@@ -72,21 +70,6 @@ describe("class hooks", () => {
       content.querySelector(".foxy-field-error:not(.foxy-error)"),
     ).toBeNull();
     expect(content.querySelector("h2.foxy-title.foxy-heading")).not.toBeNull();
-  });
-
-  it("gives lists foxy-list and rows foxy-list-item", async () => {
-    for (const name of ["SubscriptionList"]) {
-      const [, component, , props] = find(name);
-      const content = await render(component, props);
-      expect(content.querySelector("ul.foxy-list"), name).not.toBeNull();
-      const row = content.querySelector(
-        "template[data-foxy='row']",
-      ) as HTMLTemplateElement;
-      expect(
-        row.content.querySelector("li.foxy-list-item"),
-        name,
-      ).not.toBeNull();
-    }
   });
 
   it("makes submit buttons primary and other buttons foxy-button--secondary", async () => {

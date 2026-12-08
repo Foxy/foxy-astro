@@ -36,7 +36,13 @@ const COMPONENTS: [
     {},
     readmeSlot("OrderHistory"),
   ],
-  ["SubscriptionList", SubscriptionList, "foxy-astro-subscriptions", {}],
+  [
+    "SubscriptionList",
+    SubscriptionList,
+    "foxy-astro-subscriptions",
+    {},
+    readmeSlot("SubscriptionList"),
+  ],
   ["PaymentMethod", PaymentMethod, "foxy-astro-payment-method", {}],
   ["Show", Show, "foxy-astro-show", { when: "signed-in" }],
 ];
