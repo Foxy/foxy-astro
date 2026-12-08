@@ -24,7 +24,7 @@ const FIELDS: readonly [hook: string, key: Key, max: number][] = [
 
 const EMPTY = Object.fromEntries(FIELDS.map(([, key]) => [key, ""])) as Values;
 
-/** A country the store accepts, from `GET /countries`. */
+/** A country from `GET /countries`. */
 interface Country {
   name: string;
   regionsRequired: boolean;
