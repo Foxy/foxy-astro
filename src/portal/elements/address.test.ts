@@ -23,6 +23,9 @@ let base: string;
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
 /** The addresses the fake API holds, by path; PATCH merges into them. */
 let addresses: Record<string, Record<string, unknown>>;
+/** What the fake API's `/countries` and `/regions` answer. */
+let countries: Record<string, Record<string, unknown>>;
+let regions: Record<string, Record<string, { default: string }>>;
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -177,8 +180,24 @@ beforeEach(() => {
       phone: null,
     },
   };
+  countries = {
+    US: { default: "United States", regions_required: true, active: true },
+    CA: { default: "Canada", active: true },
+    GB: { default: "United Kingdom", active: true },
+    KP: { default: "North Korea", active: false },
+  };
+  regions = {
+    US: { TX: { default: "Texas" }, MA: { default: "Massachusetts" } },
+    CA: { ON: { default: "Ontario" } },
+  };
   fetchMock = vi.fn<typeof fetch>(async (url, init) => {
-    const path = new URL(String(url)).pathname.replace("/s/customer", "");
+    const parsed = new URL(String(url));
+    const path = parsed.pathname.replace("/s/customer", "");
+    if (path === "/countries") return json({ message: "", values: countries });
+    if (path === "/regions") {
+      const code = parsed.searchParams.get("country_code") ?? "US";
+      return json({ message: "", values: regions[code] ?? [] });
+    }
     const address = addresses[path];
     if (!address) return apiError(404, "Not Found");
     if (init?.method === "PATCH")
@@ -409,5 +428,193 @@ describe("foxy-astro-default-address: billing and shipping on one page", () => {
     ]);
     expect($(shipping, "city").value).toBe("Cambridge");
     expect(live(shipping)).toBe("");
+  });
+});
+
+/** The form with a country select and both region controls, each in its wrapper. */
+const SELECT_SLOT =
+  '<p data-foxy-live></p><p data-foxy="summary"></p>' +
+  '<form data-foxy-form="address">' +
+  '<input data-foxy="address1"><input data-foxy="city">' +
+  '<select data-foxy="country"></select><p data-foxy="country-error" hidden></p>' +
+  '<div data-foxy="region-select-field"><select data-foxy="region-select"></select><p data-foxy="region-select-error" hidden></p></div>' +
+  '<div data-foxy="region-field"><input data-foxy="region"></div>' +
+  "<button>Save</button></form>";
+
+function options(select: HTMLSelectElement) {
+  return [...select.options].map((option) => [option.value, option.text]);
+}
+
+async function mountSelects(type = "billing") {
+  const element = await mountSignedIn(type, SELECT_SLOT);
+  await vi.waitFor(() =>
+    expect(
+      $<HTMLSelectElement>(element, "country").options.length,
+    ).toBeGreaterThan(1),
+  );
+  return element;
+}
+
+function chooseCountry(element: Element, code: string) {
+  const select = $<HTMLSelectElement>(element, "country");
+  select.value = code;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+describe("foxy-astro-default-address: country and region selects", () => {
+  it("fills the country select from /countries, by name, without inactive countries", async () => {
+    const element = await mountSelects();
+    const select = $<HTMLSelectElement>(element, "country");
+    expect(options(select)).toEqual([
+      ["", ""],
+      ["CA", "Canada"],
+      ["GB", "United Kingdom"],
+      ["US", "United States"],
+    ]);
+    expect(select.value).toBe("US");
+    expect($(element, "summary").textContent?.split("\n").at(-1)).toBe(
+      "United States",
+    );
+  });
+
+  it("keeps a saved country that is not in the store's list, and does not send it", async () => {
+    addresses["/default_billing_address"].country = "ZZ";
+    const element = await mountSelects();
+    const select = $<HTMLSelectElement>(element, "country");
+    expect(select.value).toBe("ZZ");
+    expect(options(select)).toContainEqual(["ZZ", "ZZ"]);
+    $(element, "city").value = "Dallas";
+    submit(element);
+    await vi.waitFor(() => expect(live(element)).toBe(L.addressSaved));
+    expect(writes()[0].body).toEqual({ city: "Dallas" });
+  });
+
+  it("shows the region select for a country with regions, with the saved region chosen", async () => {
+    const element = await mountSelects();
+    await vi.waitFor(() =>
+      expect($<HTMLSelectElement>(element, "region-select").value).toBe("TX"),
+    );
+    expect(requests()).toContainEqual(
+      expect.objectContaining({ method: "GET", path: "/regions" }),
+    );
+    expect($<HTMLElement>(element, "region-select-field").hidden).toBe(false);
+    expect($<HTMLElement>(element, "region-field").hidden).toBe(true);
+    expect(options($<HTMLSelectElement>(element, "region-select"))).toEqual([
+      ["", ""],
+      ["MA", "Massachusetts"],
+      ["TX", "Texas"],
+    ]);
+  });
+
+  it("keeps a saved region that matches no region code", async () => {
+    addresses["/default_billing_address"].region = "Texas";
+    const element = await mountSelects();
+    await vi.waitFor(() =>
+      expect($<HTMLSelectElement>(element, "region-select").value).toBe(
+        "Texas",
+      ),
+    );
+    $(element, "city").value = "Dallas";
+    submit(element);
+    await vi.waitFor(() => expect(live(element)).toBe(L.addressSaved));
+    expect(writes()[0].body).toEqual({ city: "Dallas" });
+  });
+
+  it("shows the text input for a country without regions and clears the region on a change", async () => {
+    const element = await mountSelects();
+    await vi.waitFor(() =>
+      expect($<HTMLSelectElement>(element, "region-select").value).toBe("TX"),
+    );
+    chooseCountry(element, "GB");
+    await vi.waitFor(() =>
+      expect($<HTMLElement>(element, "region-field").hidden).toBe(false),
+    );
+    expect($<HTMLElement>(element, "region-select-field").hidden).toBe(true);
+    expect($(element, "region").value).toBe("");
+    $(element, "region").value = "Kent";
+    submit(element);
+    await vi.waitFor(() => expect(live(element)).toBe(L.addressSaved));
+    expect(writes()[0].body).toEqual({ country: "GB", region: "Kent" });
+  });
+
+  it("fills the region select of the newly chosen country", async () => {
+    const element = await mountSelects();
+    chooseCountry(element, "CA");
+    await vi.waitFor(() =>
+      expect(options($<HTMLSelectElement>(element, "region-select"))).toEqual([
+        ["", ""],
+        ["ON", "Ontario"],
+      ]),
+    );
+    expect($<HTMLSelectElement>(element, "region-select").value).toBe("");
+  });
+
+  it("requires a region when the country requires one", async () => {
+    const element = await mountSelects();
+    await vi.waitFor(() =>
+      expect($<HTMLSelectElement>(element, "region-select").value).toBe("TX"),
+    );
+    $<HTMLSelectElement>(element, "region-select").value = "";
+    submit(element);
+    expect($<HTMLElement>(element, "region-select-error").textContent).toBe(
+      L.regionRequired,
+    );
+    expect(writes()).toEqual([]);
+  });
+
+  it("stays usable when /countries fails, and says so once", async () => {
+    const failing = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) =>
+      String(url).includes("/countries")
+        ? apiError(500, "Internal Server Error")
+        : failing(url, init),
+    );
+    const element = await mountSignedIn("billing", SELECT_SLOT);
+    await vi.waitFor(() => expect(live(element)).toBe(L.countriesLoadFailed));
+    expect(options($<HTMLSelectElement>(element, "country"))).toEqual([
+      ["", ""],
+      ["US", "US"],
+    ]);
+    $(element, "city").value = "Dallas";
+    submit(element);
+    await vi.waitFor(() => expect(live(element)).toBe(L.addressSaved));
+    expect(writes()[0].body).toEqual({ city: "Dallas" });
+  });
+
+  it("falls back to the text input when /regions fails", async () => {
+    const failing = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) =>
+      String(url).includes("/regions")
+        ? apiError(500, "Internal Server Error")
+        : failing(url, init),
+    );
+    const element = await mountSelects();
+    await vi.waitFor(() =>
+      expect($<HTMLElement>(element, "region-field").hidden).toBe(false),
+    );
+    expect($(element, "region").value).toBe("TX");
+  });
+
+  it("starts a blank address with no country chosen and asks for one", async () => {
+    addresses["/default_billing_address"] = {
+      address1: "",
+      country: "",
+      region: "",
+      city: "",
+    };
+    signedInSession();
+    const element = await mount("billing", SELECT_SLOT);
+    await vi.waitFor(() =>
+      expect(
+        $<HTMLSelectElement>(element, "country").options.length,
+      ).toBeGreaterThan(1),
+    );
+    expect($<HTMLSelectElement>(element, "country").value).toBe("");
+    $(element, "address1").value = "1 Main St";
+    submit(element);
+    expect($<HTMLElement>(element, "country-error").textContent).toBe(
+      L.countryRequired,
+    );
+    expect(writes()).toEqual([]);
   });
 });

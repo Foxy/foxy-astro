@@ -66,8 +66,11 @@ export const defaultLabels: Record<string, string> = {
     "We couldn't save this address. Check the country and try again.",
   address1Required: "Enter the street address.",
   countryRequired: "Choose a country.",
+  regionRequired: "Choose a state or region.",
   addressTooLong: "Use at most 100 characters.",
   addressFieldTooLong: "Use at most 50 characters.",
+  countriesLoadFailed:
+    "The list of countries could not be loaded. Reload the page to try again.",
 
   // Order history
   ordersLoadFailed: "Your orders could not be loaded. Try again.",
