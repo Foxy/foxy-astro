@@ -183,7 +183,7 @@ Store requirements:
 - They render in the light DOM. Class names start with `foxy-` and tokens start with `--foxy-`, so your CSS can reach every element.
 - The `labels` prop replaces the messages and texts a component writes. The keys are in `src/portal/labels.ts`. The headless components use them only for messages and formatted values. The rest of their text is yours.
 - Every component takes `storage` (`"cookie"` by default, or `"local"`), `labels` and `class`.
-- `unstyled` applies to `SignInForm`, `SignUpForm`, `PaymentMethod`, `Show` and `SignOutButton`. The headless components have no default styles to turn off.
+- `unstyled` turns off the default styles of `SignInForm`, `SignUpForm` and `PaymentMethod`. On `Show` and `SignOutButton` it only passes `unstyled` on to components inside them. The headless components have no default styles to turn off.
 - The session cookies are readable by JavaScript. This is by design, as in Foxy's own portal. A cross-site scripting hole on your site would expose the session, so set a Content Security Policy. Every component calls the Customer API on your store's domain, so the policy needs `connect-src https://<your store domain>`. SignUpForm and PaymentMethod need more (see below).
 - The session cookies are set for your site's hostname (`Domain=<hostname>`, `Secure`, `SameSite=Lax`), so the browser also sends them to its subdomains. On `localhost` and IP addresses they are host-only.
 
@@ -200,6 +200,8 @@ You tell a component where to put data and which forms to handle with hooks, whi
 
 Each component's section below has a hook table and a starting example with its accessibility hooks (labels, `aria-describedby` and a live region). Copy the example and restyle it.
 
+- Still import `@foxy.io/astro/portal/styles.css`: it holds the `[hidden]` and cloak rules that keep hidden parts hidden.
+- Put everything in the default slot. Named slots are ignored, so markup with a `slot` attribute is dropped.
 - The row template of `OrderHistory` and `SubscriptionList` must hold one element, and must sit outside the rows container. The component empties the container each time it renders, so a template inside it would be removed.
 - `labels` still sets the messages and the formatted values, such as dates, totals and frequencies.
 - The component checks your markup for its required hooks. A problem is reported with a message that names the hook. On a page that is prerendered, and in `astro dev`, the error is thrown: the build fails, or the dev error overlay shows it. On a page rendered on demand in production, the check runs each time the page renders. The error is logged with `console.error` and the page renders anyway, so a broken template does not turn the page into a server error.
@@ -596,6 +598,7 @@ import { SubscriptionList } from "@foxy.io/astro/portal";
 | `data-foxy="next-date-error"`       | no                              | Gets the error for the date. Hidden when there is none.                                                                                                                                 |
 | `data-foxy="edit-close"`            | no                              | A button that closes the form.                                                                                                                                                          |
 
+- The example uses fixed `foxy-subscription-…` ids. A page with two lists must give the second one different ids, so that each `aria-describedby` still points at its own element.
 - Lists up to 300 subscriptions and says so when it cuts the list.
 - Edit (frequency and next payment date) is offered for active subscriptions only, within the store's rules. When the store refuses a change, its message is shown.
 - When the slot has an edit-form template, its form needs at least one of the `frequency` and `next-date` controls. With neither, the check reports an error, whether or not a row has an edit button. A row with an edit button needs the edit-form template. Both errors are reported as described in [Headless components](#headless-components).
@@ -665,7 +668,7 @@ Class hooks:
 
 Errors have a left bar and a warning sign as well as the danger colour, so they do not rely on colour alone. The stylesheet turns off its transitions when the visitor prefers reduced motion, and keyboard focus is always outlined.
 
-The `unstyled` prop adds `data-foxy-unstyled` to the component and leaves the default look off it. Everything inside an unstyled component stays unstyled, even when it sits inside another, styled component such as `<Show>`. The same holds the other way round: components inside an unstyled `<Show>` are unstyled too. The rules that keep the component working stay: hiding content before it is ready, and `[hidden]`.
+The `unstyled` prop adds `data-foxy-unstyled` to the component and leaves the default look off it. `Show` and `SignOutButton` have no visual styling, so on them the prop only passes `unstyled` on to the components inside. Everything inside an unstyled component stays unstyled, even when it sits inside another, styled component such as `<Show>`. The same holds the other way round: components inside an unstyled `<Show>` are unstyled too. The rules that keep the component working stay: hiding content before it is ready, and `[hidden]`.
 
 ```astro
 <SignInForm unstyled class="my-sign-in" />

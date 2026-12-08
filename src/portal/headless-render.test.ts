@@ -150,5 +150,23 @@ describe("OrderHistory with hooks from a nested component", () => {
   it("accepts them", async () => {
     const html = await container.renderToString(NestedOrders);
     expect(html).toContain('data-foxy="row"');
+    expect(html).toContain('data-foxy-field="id"');
+  });
+});
+
+describe("markup passed through the slot", () => {
+  it("keeps a script and a style inside the element", async () => {
+    const html = await container.renderToString(OrderHistory, {
+      slots: {
+        default:
+          MINIMAL.OrderHistory +
+          "<script>window.__slotScript = 1</script><style>.x{color:red}</style>",
+      },
+    });
+    const element = (await dom(html)).querySelector("foxy-astro-orders")!;
+    expect(element.querySelector("script")?.textContent).toBe(
+      "window.__slotScript = 1",
+    );
+    expect(element.querySelector("style")?.textContent).toBe(".x{color:red}");
   });
 });
