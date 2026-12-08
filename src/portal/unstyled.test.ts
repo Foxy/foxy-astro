@@ -2,7 +2,6 @@
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { bare, parse } from "../../test/css";
-import CustomerProfile from "./components/CustomerProfile.astro";
 import PaymentMethod from "./components/PaymentMethod.astro";
 import Show from "./components/Show.astro";
 import SignInForm from "./components/SignInForm.astro";
@@ -15,7 +14,6 @@ const COMPONENTS: [string, Component, string, Record<string, unknown>][] = [
   ["SignInForm", SignInForm, "foxy-astro-sign-in", {}],
   ["SignUpForm", SignUpForm, "foxy-astro-sign-up", {}],
   ["SignOutButton", SignOutButton, "foxy-astro-sign-out", {}],
-  ["CustomerProfile", CustomerProfile, "foxy-astro-profile", {}],
   ["PaymentMethod", PaymentMethod, "foxy-astro-payment-method", {}],
   ["Show", Show, "foxy-astro-show", { when: "signed-in" }],
 ];

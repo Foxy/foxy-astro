@@ -265,10 +265,159 @@ import { Show } from "@foxy.io/astro/portal";
 import { CustomerProfile } from "@foxy.io/astro/portal";
 ---
 
-<CustomerProfile />
+<CustomerProfile>
+  <p data-foxy-live role="status" aria-live="polite"></p>
+  <div data-foxy="content">
+    <section aria-labelledby="profile-title">
+      <h2 id="profile-title">Your profile</h2>
+      <div data-foxy="summary-name"></div>
+      <div data-foxy="summary-email"></div>
+      <form data-foxy-form="profile" method="post" novalidate>
+        <div>
+          <label for="profile-first-name">First name</label>
+          <input
+            id="profile-first-name"
+            data-foxy="first-name"
+            name="first_name"
+            type="text"
+            autocomplete="given-name"
+            maxlength="50"
+            aria-describedby="profile-first-name-error"
+          />
+          <p
+            id="profile-first-name-error"
+            data-foxy="first-name-error"
+            hidden
+          ></p>
+        </div>
+        <div>
+          <label for="profile-last-name">Last name</label>
+          <input
+            id="profile-last-name"
+            data-foxy="last-name"
+            name="last_name"
+            type="text"
+            autocomplete="family-name"
+            maxlength="50"
+            aria-describedby="profile-last-name-error"
+          />
+          <p
+            id="profile-last-name-error"
+            data-foxy="last-name-error"
+            hidden
+          ></p>
+        </div>
+        <div>
+          <label for="profile-email">Email</label>
+          <input
+            id="profile-email"
+            data-foxy="email"
+            name="email"
+            type="email"
+            autocomplete="email"
+            required
+            maxlength="100"
+            aria-describedby="profile-email-error"
+          />
+          <p id="profile-email-error" data-foxy="email-error" hidden></p>
+        </div>
+        <p>To change your email, also enter your current password.</p>
+        <div>
+          <label for="profile-profile-password">Current password</label>
+          <input
+            id="profile-profile-password"
+            data-foxy="profile-password"
+            name="current-password"
+            type="password"
+            autocomplete="current-password"
+            maxlength="50"
+            aria-describedby="profile-profile-password-error"
+          />
+          <p
+            id="profile-profile-password-error"
+            data-foxy="profile-password-error"
+            hidden
+          ></p>
+        </div>
+        <button type="submit">Save changes</button>
+      </form>
+    </section>
+    <section aria-labelledby="profile-password-title">
+      <h2 id="profile-password-title">Change password</h2>
+      <form data-foxy-form="password" method="post" novalidate>
+        <div>
+          <label for="profile-current-password">Current password</label>
+          <input
+            id="profile-current-password"
+            data-foxy="current-password"
+            name="current-password"
+            type="password"
+            autocomplete="current-password"
+            required
+            maxlength="50"
+            aria-describedby="profile-current-password-error"
+          />
+          <p
+            id="profile-current-password-error"
+            data-foxy="current-password-error"
+            hidden
+          ></p>
+        </div>
+        <div>
+          <label for="profile-new-password">New password</label>
+          <input
+            id="profile-new-password"
+            data-foxy="new-password"
+            name="new-password"
+            type="password"
+            autocomplete="new-password"
+            required
+            maxlength="50"
+            aria-describedby="profile-new-password-error"
+          />
+          <p
+            id="profile-new-password-error"
+            data-foxy="new-password-error"
+            hidden
+          ></p>
+        </div>
+        <div>
+          <label for="profile-confirm-password">Confirm new password</label>
+          <input
+            id="profile-confirm-password"
+            data-foxy="confirm-password"
+            name="confirm-password"
+            type="password"
+            autocomplete="new-password"
+            required
+            maxlength="50"
+            aria-describedby="profile-confirm-password-error"
+          />
+          <p
+            id="profile-confirm-password-error"
+            data-foxy="confirm-password-error"
+            hidden
+          ></p>
+        </div>
+        <button type="submit">Change password</button>
+      </form>
+    </section>
+  </div>
+</CustomerProfile>
 ```
 
-- Edits the name and email, and changes the password. Changing the email needs the current password.
+| Hook                               | Required             | What it does                                                                                                                                                                                                                                    |
+| ---------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<form data-foxy-form="profile">`  | one of the two forms | Edits the name and email. Needs inputs with `data-foxy` set to `first-name`, `last-name`, `email` and `profile-password`. The element sends only what changed. Changing the email needs the current password, which goes in `profile-password`. |
+| `<form data-foxy-form="password">` | one of the two forms | Changes the password. Needs inputs with `data-foxy` set to `current-password`, `new-password` and `confirm-password`.                                                                                                                           |
+| `data-foxy="content"`              | no                   | Holds the forms. Hidden while the profile cannot be loaded.                                                                                                                                                                                     |
+| `data-foxy="summary-name"`         | no                   | Gets the customer's full name.                                                                                                                                                                                                                  |
+| `data-foxy="summary-email"`        | no                   | Gets the customer's email.                                                                                                                                                                                                                      |
+| `data-foxy="<input>-error"`        | no                   | Next to each input, for example `data-foxy="email-error"` for the input `data-foxy="email"`. Gets the error for that input, and is hidden when there is none. Point the input's `aria-describedby` at it.                                       |
+| `data-foxy-live`                   | no                   | Gets the message when the profile cannot be loaded, a save fails or succeeds, and is emptied otherwise. Use `role="status"` and `aria-live="polite"`.                                                                                           |
+
+- Needs at least one of the two forms. A form needs all of its inputs, and a missing one is reported as an error.
+- Changing the email needs the current password.
 - A save that has started is not cancelled when the element is removed from the page.
 
 #### OrderHistory

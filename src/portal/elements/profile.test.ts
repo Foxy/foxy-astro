@@ -13,6 +13,7 @@ import { getClient } from "../client/client";
 import { writeSession } from "../client/cookies";
 import CustomerProfile from "../components/CustomerProfile.astro";
 import { defaultLabels as L } from "../labels";
+import { readmeSlot } from "../../../test/readme-slot";
 import "./profile";
 
 const NOW = new Date("2030-01-01T00:00:00.000Z");
@@ -72,9 +73,13 @@ function wipeCookies() {
   vi.advanceTimersByTime(5);
 }
 
-async function rendered(props: Record<string, unknown> = {}) {
+async function rendered(
+  props: Record<string, unknown> = {},
+  slots: Record<string, string> = {},
+) {
   const html = await container.renderToString(CustomerProfile, {
     props: { store: "shop.example.com", ...props },
+    slots: { default: readmeSlot("CustomerProfile"), ...slots },
   });
   const template = document.createElement("template");
   template.innerHTML = html;
@@ -86,9 +91,12 @@ async function rendered(props: Record<string, unknown> = {}) {
   return element;
 }
 
-async function mount(props: Record<string, unknown> = {}) {
+async function mount(
+  props: Record<string, unknown> = {},
+  slots: Record<string, string> = {},
+) {
   const element = document.importNode(
-    await rendered(props),
+    await rendered(props, slots),
     true,
   ) as HTMLElement;
   element.setAttribute("base", base);
@@ -126,9 +134,12 @@ async function revealed(element: Element) {
 }
 
 /** Mounts the element signed in and waits until the customer is filled in. */
-async function mountSignedIn(props: Record<string, unknown> = {}) {
+async function mountSignedIn(
+  props: Record<string, unknown> = {},
+  slots: Record<string, string> = {},
+) {
   signedInSession();
-  const element = await mount(props);
+  const element = await mount(props, slots);
   await revealed(element);
   await vi.waitFor(() => expect($(element, "email").value).not.toBe(""));
   return element;
@@ -150,6 +161,15 @@ function passwordInputs(element: Element) {
     $(element, name),
   );
 }
+
+/** The profile form's inputs, with no live region, error elements or summary. */
+const PROFILE = ["first-name", "last-name", "email", "profile-password"]
+  .map((name) => `<input data-foxy="${name}">`)
+  .join("");
+/** The password form's inputs, likewise. */
+const PASSWORD = ["current-password", "new-password", "confirm-password"]
+  .map((name) => `<input data-foxy="${name}">`)
+  .join("");
 
 beforeAll(async () => {
   container = await AstroContainer.create();
@@ -195,48 +215,42 @@ describe("CustomerProfile markup", () => {
     expect(JSON.parse(element.getAttribute("labels")!)).toEqual({
       saveProfile: "Save",
     });
-    expect(
-      form(element, "profile").querySelector("button")!.textContent?.trim(),
-    ).toBe("Save");
   });
 
-  it("gives each input its autocomplete, type and maxlength", async () => {
+  it("renders the site's markup as given", async () => {
+    const element = await rendered(
+      {},
+      {
+        default: `<form data-foxy-form="profile" class="mine">${PROFILE}</form>`,
+      },
+    );
+    expect(form(element, "profile").classList.contains("mine")).toBe(true);
+    expect(form(element, "password")).toBeNull();
+  });
+
+  it("wires every label, description and heading of the README example to an element", async () => {
     const element = await rendered();
-    const expected: Array<[string, string, string, string]> = [
-      ["first-name", "text", "given-name", "50"],
-      ["last-name", "text", "family-name", "50"],
-      ["email", "email", "email", "100"],
-      ["profile-password", "password", "current-password", "50"],
-      ["current-password", "password", "current-password", "50"],
-      ["new-password", "password", "new-password", "50"],
-      ["confirm-password", "password", "new-password", "50"],
-    ];
-    for (const [name, type, autocomplete, maxlength] of expected) {
-      const input = $(element, name);
-      expect(input.getAttribute("type")).toBe(type);
-      expect(input.getAttribute("autocomplete")).toBe(autocomplete);
-      expect(input.getAttribute("maxlength")).toBe(maxlength);
+    const labels = element.querySelectorAll("label");
+    expect(labels.length).toBe(7);
+    for (const label of labels) {
+      expect(element.querySelector(`#${label.htmlFor}`)?.tagName).toBe("INPUT");
     }
-    for (const name of ["profile", "password"]) {
-      expect(form(element, name).getAttribute("method")).toBe("post");
+    for (const input of element.querySelectorAll("input")) {
+      const error = element.querySelector(
+        `#${input.getAttribute("aria-describedby")}`,
+      );
+      expect(error?.getAttribute("data-foxy")).toBe(
+        `${input.getAttribute("data-foxy")}-error`,
+      );
     }
-  });
-
-  it("wires every label to an input, with ids unique across two profiles", async () => {
-    const ids = new Set<string>();
-    for (const element of [await rendered(), await rendered()]) {
-      const labels = element.querySelectorAll("label");
-      expect(labels.length).toBe(7);
-      for (const label of labels) {
-        expect(element.querySelector(`#${label.htmlFor}`)?.tagName).toBe(
-          "INPUT",
-        );
-      }
-      for (const node of element.querySelectorAll("[id]")) {
-        expect(ids.has(node.id)).toBe(false);
-        ids.add(node.id);
-      }
+    for (const section of element.querySelectorAll("section")) {
+      const heading = element.querySelector(
+        `#${section.getAttribute("aria-labelledby")}`,
+      );
+      expect(heading?.tagName).toBe("H2");
     }
+    const ids = [...element.querySelectorAll("[id]")].map((node) => node.id);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });
 
@@ -871,5 +885,64 @@ describe("foxy-astro-profile: changing the password", () => {
     fillPasswords(element);
     submit(element, "password");
     await vi.waitFor(() => expect(live(element)).toBe("Done!"));
+  });
+});
+
+describe("foxy-astro-profile: markup with only some of the hooks", () => {
+  it("works with only the password form", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    signedInSession();
+    const element = await mount(
+      {},
+      {
+        default: `<form data-foxy-form="password">${PASSWORD}<button type="submit">Go</button></form>`,
+      },
+    );
+    await revealed(element);
+    await vi.waitFor(() => expect(element.hidden).toBe(false));
+    // Nothing of the profile form is there to fill in, but the element still shows.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // An empty new password is refused before anything is sent.
+    fillPasswords(element, "old-password", "", "");
+    submit(element, "password");
+    expect($(element, "new-password").getAttribute("aria-invalid")).toBe(
+      "true",
+    );
+    expect(document.activeElement).toBe($(element, "new-password"));
+    expect(writes()).toEqual([]);
+
+    fillPasswords(element);
+    submit(element, "password");
+    await vi.waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].body).toEqual({
+      password: "new-password-1",
+      password_old: "old-password",
+    });
+    expect($(element, "new-password").hasAttribute("aria-invalid")).toBe(false);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it("works with only the profile form", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    signedInSession();
+    const element = await mount(
+      {},
+      { default: `<form data-foxy-form="profile">${PROFILE}</form>` },
+    );
+    await revealed(element);
+    await vi.waitFor(() => expect($(element, "email").value).not.toBe(""));
+    expect($(element, "first-name").value).toBe("Ada");
+    expect($(element, "last-name").value).toBe("Lovelace");
+    expect($(element, "email").value).toBe("ada@example.com");
+
+    $(element, "first-name").value = "Augusta";
+    submit(element, "profile");
+    await vi.waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].body).toEqual({ first_name: "Augusta" });
+    await vi.waitFor(() =>
+      expect($(element, "first-name").value).toBe("Augusta"),
+    );
+    expect(error).not.toHaveBeenCalled();
   });
 });

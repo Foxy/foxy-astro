@@ -1,219 +1,38 @@
 ---
 import config from "virtual:@foxy.io/astro/config";
 import { baseFor } from "../client/client";
-import { mergeLabels } from "../labels";
+import { checkSlot, reportSlotError } from "../headless";
 
 /** The store is the `store` option of the integration, so there is no prop for it. */
 interface Props {
   storage?: "cookie" | "local";
   labels?: Record<string, string>;
   class?: string;
-  /** Leaves out the default styles, so the site styles the elements itself. */
-  unstyled?: boolean;
 }
 
-const { storage, labels, unstyled, class: className } = Astro.props;
+const { storage, labels, class: className } = Astro.props;
 
-const l = mergeLabels(labels);
-// Ids must stay unique when a page has more than one profile.
-const id = `foxy-profile-${crypto.randomUUID().slice(0, 8)}`;
+const slot = Astro.slots.has("default")
+  ? await Astro.slots.render("default")
+  : "";
+reportSlotError(
+  checkSlot(slot, {
+    component: "CustomerProfile",
+    page: Astro.url.pathname,
+  }),
+  import.meta.env.DEV || Astro.isPrerendered,
+);
 ---
 
 <foxy-astro-profile
-  class:list={["foxy-portal", "foxy-profile", className]}
+  class={className}
   base={baseFor(config.storeDomain)}
   storage={storage}
   labels={labels ? JSON.stringify(labels) : undefined}
   data-foxy-cloak
-  data-foxy-unstyled={unstyled ? "" : undefined}
   hidden
 >
-  <p class="foxy-message" data-foxy-live role="status" aria-live="polite"></p>
-
-  <div data-foxy="content">
-    <section class="foxy-view" aria-labelledby={`${id}-profile-title`}>
-      <h2 class="foxy-title foxy-heading" id={`${id}-profile-title`}>
-        {l.profileTitle}
-      </h2>
-      <p class="foxy-summary">
-        <strong class="foxy-summary-name" data-foxy="summary-name"></strong>{" "}
-        <span class="foxy-summary-email" data-foxy="summary-email"></span>
-      </p>
-      <form class="foxy-form" data-foxy-form="profile" method="post" novalidate>
-        <div class="foxy-field">
-          <label class="foxy-label" for={`${id}-first-name`}>
-            {l.firstName}
-          </label>
-          <input
-            class="foxy-input"
-            id={`${id}-first-name`}
-            data-foxy="first-name"
-            name="first_name"
-            type="text"
-            autocomplete="given-name"
-            maxlength="50"
-            aria-describedby={`${id}-first-name-error`}
-          />
-          <p
-            class="foxy-field-error foxy-error"
-            id={`${id}-first-name-error`}
-            data-foxy="first-name-error"
-            hidden
-          ></p>
-        </div>
-        <div class="foxy-field">
-          <label class="foxy-label" for={`${id}-last-name`}>
-            {l.lastName}
-          </label>
-          <input
-            class="foxy-input"
-            id={`${id}-last-name`}
-            data-foxy="last-name"
-            name="last_name"
-            type="text"
-            autocomplete="family-name"
-            maxlength="50"
-            aria-describedby={`${id}-last-name-error`}
-          />
-          <p
-            class="foxy-field-error foxy-error"
-            id={`${id}-last-name-error`}
-            data-foxy="last-name-error"
-            hidden
-          ></p>
-        </div>
-        <div class="foxy-field">
-          <label class="foxy-label" for={`${id}-email`}>
-            {l.email}
-          </label>
-          <input
-            class="foxy-input"
-            id={`${id}-email`}
-            data-foxy="email"
-            name="email"
-            type="email"
-            autocomplete="email"
-            required
-            maxlength="100"
-            aria-describedby={`${id}-email-error`}
-          />
-          <p
-            class="foxy-field-error foxy-error"
-            id={`${id}-email-error`}
-            data-foxy="email-error"
-            hidden
-          ></p>
-        </div>
-        <p class="foxy-hint">{l.emailChangeHint}</p>
-        <div class="foxy-field">
-          <label class="foxy-label" for={`${id}-profile-password`}>
-            {l.currentPassword}
-          </label>
-          <input
-            class="foxy-input"
-            id={`${id}-profile-password`}
-            data-foxy="profile-password"
-            name="current-password"
-            type="password"
-            autocomplete="current-password"
-            maxlength="50"
-            aria-describedby={`${id}-profile-password-error`}
-          />
-          <p
-            class="foxy-field-error foxy-error"
-            id={`${id}-profile-password-error`}
-            data-foxy="profile-password-error"
-            hidden
-          ></p>
-        </div>
-        <button type="submit" class="foxy-button">
-          {l.saveProfile}
-        </button>
-      </form>
-    </section>
-
-    <section class="foxy-view" aria-labelledby={`${id}-password-title`}>
-      <h2 class="foxy-title foxy-heading" id={`${id}-password-title`}>
-        {l.changePasswordTitle}
-      </h2>
-      <form
-        class="foxy-form"
-        data-foxy-form="password"
-        method="post"
-        novalidate
-      >
-        <div class="foxy-field">
-          <label class="foxy-label" for={`${id}-current-password`}>
-            {l.currentPassword}
-          </label>
-          <input
-            class="foxy-input"
-            id={`${id}-current-password`}
-            data-foxy="current-password"
-            name="current-password"
-            type="password"
-            autocomplete="current-password"
-            required
-            maxlength="50"
-            aria-describedby={`${id}-current-password-error`}
-          />
-          <p
-            class="foxy-field-error foxy-error"
-            id={`${id}-current-password-error`}
-            data-foxy="current-password-error"
-            hidden
-          ></p>
-        </div>
-        <div class="foxy-field">
-          <label class="foxy-label" for={`${id}-new-password`}>
-            {l.newPassword}
-          </label>
-          <input
-            class="foxy-input"
-            id={`${id}-new-password`}
-            data-foxy="new-password"
-            name="new-password"
-            type="password"
-            autocomplete="new-password"
-            required
-            maxlength="50"
-            aria-describedby={`${id}-new-password-error`}
-          />
-          <p
-            class="foxy-field-error foxy-error"
-            id={`${id}-new-password-error`}
-            data-foxy="new-password-error"
-            hidden
-          ></p>
-        </div>
-        <div class="foxy-field">
-          <label class="foxy-label" for={`${id}-confirm-password`}>
-            {l.confirmPassword}
-          </label>
-          <input
-            class="foxy-input"
-            id={`${id}-confirm-password`}
-            data-foxy="confirm-password"
-            name="confirm-password"
-            type="password"
-            autocomplete="new-password"
-            required
-            maxlength="50"
-            aria-describedby={`${id}-confirm-password-error`}
-          />
-          <p
-            class="foxy-field-error foxy-error"
-            id={`${id}-confirm-password-error`}
-            data-foxy="confirm-password-error"
-            hidden
-          ></p>
-        </div>
-        <button type="submit" class="foxy-button">
-          {l.changePassword}
-        </button>
-      </form>
-    </section>
-  </div>
+  <Fragment set:html={slot} />
 </foxy-astro-profile>
 
 <script>

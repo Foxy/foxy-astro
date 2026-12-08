@@ -28,7 +28,13 @@ const COMPONENTS: [
   ["SignInForm", SignInForm, "foxy-astro-sign-in", {}],
   ["SignUpForm", SignUpForm, "foxy-astro-sign-up", {}],
   ["SignOutButton", SignOutButton, "foxy-astro-sign-out", {}],
-  ["CustomerProfile", CustomerProfile, "foxy-astro-profile", {}],
+  [
+    "CustomerProfile",
+    CustomerProfile,
+    "foxy-astro-profile",
+    {},
+    readmeSlot("CustomerProfile"),
+  ],
   [
     "OrderHistory",
     OrderHistory,
