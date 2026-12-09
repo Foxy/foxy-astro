@@ -1,23 +1,33 @@
 ---
 import type { HTMLAttributes } from "astro/types";
 import config from "virtual:@foxy.io/astro/config";
-import { splitProps, type CartProps, type ProductProps } from "./params.ts";
+import {
+  splitProps,
+  type CartProps,
+  type ChildProductsProps,
+  type ProductProps,
+} from "./params.ts";
 import { formContent } from "./form-content.ts";
 import { storeSecret } from "./verification.ts";
 
 /**
- * A product's props and the cart's props, plus any attributes of the `<form>` element except
- * `action` and `method`, which the component sets. Attributes that share a name with a product or
- * cart prop (such as `name`) are product or cart props.
+ * A product's props, its child products and the cart's props, plus any attributes of the `<form>`
+ * element except `action` and `method`, which the component sets. Attributes that share a name with
+ * a product or cart prop (such as `name`) are product or cart props.
  */
 type Props = ProductProps &
+  ChildProductsProps &
   CartProps &
   Omit<
     HTMLAttributes<"form">,
-    "action" | "method" | keyof ProductProps | keyof CartProps
+    | "action"
+    | "method"
+    | keyof ProductProps
+    | keyof ChildProductsProps
+    | keyof CartProps
   >;
 
-const { product, cart, attributes } = splitProps(Astro.props, [
+const { product, childProducts, cart, attributes } = splitProps(Astro.props, [
   "action",
   "method",
 ]);
@@ -26,7 +36,7 @@ const context = { component: "<AddToCartForm>", page: Astro.url.pathname };
 const secret = config.productVerification ? storeSecret() : undefined;
 const { fields, slot } = await formContent(
   Astro.slots.has("default") ? await Astro.slots.render("default") : "",
-  { product, cart, context, secret },
+  { product, childProducts, cart, context, secret },
 );
 ---
 

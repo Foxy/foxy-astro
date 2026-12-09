@@ -83,7 +83,7 @@ describe("signed links", () => {
       [
         "custom options with modifier syntax",
         `<AddToCartLink name="Mug" price={10} code="MUG-1"
-          customOptions={{ gift: "Yes{p+3}", size: "Large{p+2|w+1}", color: "Red{c:-RED}", plan: "Pro{y:pro}", "2:color": "Blue", "2:utm_foo": "u", "2:coupon": "c" }}>Buy</AddToCartLink>`,
+          customOptions={{ gift: "Yes{p+3}", size: "Large{p+2|w+1}", color: "Red{c:-RED}", plan: "Pro{y:pro}" }}>Buy</AddToCartLink>`,
       ],
       [
         "Google Analytics parameters",
@@ -97,6 +97,34 @@ describe("signed links", () => {
       const [unsigned] = await builtHrefs(markup, false);
       const [signed] = await builtHrefs(markup, true);
       expect(queryParams(signed!)).toEqual(sdkSignedParams(unsigned!));
+    });
+
+    // The SDK's URL signer signs every parameter with the first code, and a numbered name whole.
+    // Foxy reads a numbered name as that product's field, as the SDK's form signer signs it.
+    it("for a child product and a product added on its own, field by field as its form signer signs them", async () => {
+      const markup = `<AddToCartLink name="Mug" price={10} code="MUG-1"
+        childProducts={[{ name: "Lid", price: 2, code: "LID-1", customOptions: { "gift note": "Hi{p+1}" } }, { name: "Spoon", price: 1, code: "SPOON-1", isChild: false }]}>Buy</AddToCartLink>`;
+      const [unsigned] = await builtHrefs(markup, false);
+      const [signed] = await builtHrefs(markup, true);
+      const codes: Record<string, [code: string, parentCode: string]> = {
+        "": ["MUG-1", ""],
+        "2:": ["LID-1", "MUG-1"],
+        "3:": ["SPOON-1", ""],
+      };
+      const signer = new Signer(SECRET);
+      const expected = queryParams(unsigned!).map(([name, value]) => {
+        const prefix = /^\d{1,3}:/.exec(name)?.[0] ?? "";
+        const [code, parentCode] = codes[prefix]!;
+        const field = name.slice(prefix.length);
+        return [
+          `${prefix}${signer.signName(field, code, parentCode, value)}`,
+          value,
+        ];
+      });
+      expect(expected.map(([name]) => name.split("||")[0])).toContain(
+        "2:gift_note",
+      );
+      expect(queryParams(signed!)).toEqual(expected);
     });
   });
 

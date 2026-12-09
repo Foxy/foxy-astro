@@ -147,6 +147,57 @@ type FormProps = ComponentProps<typeof AddToCartForm>;
 // @ts-expect-error props are camelCase, not Foxy's names.
 ({ name: "Mug", price: 10, quantity_min: 1 }) satisfies FormProps;
 
+({
+  name: "Mug",
+  price: 10,
+  code: "MUG-1",
+  childProducts: [
+    { name: "Lid", price: 2, customOptions: { color: "Red" } },
+    { name: "Card", price: "3CAD", isChild: false },
+  ],
+}) satisfies FormProps;
+
+({
+  name: "Mug",
+  price: 10,
+  childProducts: [{ name: "Lid", price: 2, ga: { item_brand: "Acme" } }],
+}) satisfies LinkProps;
+
+({
+  name: "Mug",
+  price: 10,
+  // @ts-expect-error a child product needs a name.
+  childProducts: [{ price: 2 }],
+}) satisfies LinkProps;
+
+({
+  name: "Mug",
+  price: 10,
+  // @ts-expect-error `isChild` is a boolean.
+  childProducts: [{ name: "Lid", price: 2, isChild: "no" }],
+}) satisfies FormProps;
+
+({
+  name: "Mug",
+  price: 10,
+  // @ts-expect-error session variables apply to the whole cart, not a child product.
+  childProducts: [{ name: "Lid", price: 2, sessionVariables: { a: "b" } }],
+}) satisfies FormProps;
+
+({
+  name: "Mug",
+  price: 10,
+  // @ts-expect-error cart props apply to the whole cart, not a child product.
+  childProducts: [{ name: "Lid", price: 2, coupon: "A" }],
+}) satisfies LinkProps;
+
+({
+  name: "Mug",
+  price: 10,
+  // @ts-expect-error a child product has no child products of its own.
+  childProducts: [{ name: "Lid", price: 2, childProducts: [] }],
+}) satisfies LinkProps;
+
 // The `members` option takes the middleware's options, except `base` and `fetch`.
 foxy({
   store: "mystore.foxycart.com",

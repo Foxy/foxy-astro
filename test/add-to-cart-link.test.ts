@@ -336,14 +336,13 @@ describe("<AddToCartLink>", () => {
       );
     });
 
-    it("sends keys that only look like Foxy's, such as a product prefix or an unknown UTM tag, as written", async () => {
+    it("sends keys that only look like Foxy's, such as an unknown UTM tag, as written", async () => {
       const href = await builtHref(
-        `<AddToCartLink name="Mug" price={10} customOptions={{ "2:color": "Red", utm_foo: "x" }}>Buy</AddToCartLink>`,
+        `<AddToCartLink name="Mug" price={10} customOptions={{ utm_foo: "x" }}>Buy</AddToCartLink>`,
       );
       expect([...new URL(href).searchParams]).toEqual([
         ["name", "Mug"],
         ["price", "10"],
-        ["2:color", "Red"],
         ["utm_foo", "x"],
       ]);
     });

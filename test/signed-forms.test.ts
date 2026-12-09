@@ -87,7 +87,8 @@ function findElements(node: ParentNode, tagName: string): Element[] {
 
 /**
  * The SDK signer's output for an unsigned form, as {@link fieldsOf} reads it. The SDK puts `0:` in
- * front of every unprefixed name and every signed value, which is left out to compare.
+ * front of every unprefixed name, and the product's prefix, such as `0:` or `2:`, in front of every
+ * option's and radio's value, which are left out to compare. Test values don't start with a prefix.
  */
 function sdkSignedFields(unsignedForm: string): ReturnType<typeof fieldsOf> {
   const signedHtml = new Signer(SECRET).signHtml(
@@ -97,7 +98,7 @@ function sdkSignedFields(unsignedForm: string): ReturnType<typeof fieldsOf> {
   return fieldsOf(serialize(form!)).map(([tag, name, value]) => [
     tag,
     name.replace(/^0:/, ""),
-    value.replace(/^0:/, ""),
+    value.replace(/^\d{1,3}:/, ""),
   ]);
 }
 
@@ -155,6 +156,17 @@ describe("signed forms", () => {
           <input type="number" name="quantity" value=""><input type="text" name="price" value="--OPEN--">
           <input type="email" name="note" value="--OPEN--"><input name="color" value="Red" readonly>
           <input name="size" readonly><input type="email" name="customer_email" value="">
+        </AddToCartForm>`,
+      ],
+      [
+        "a child product and a product added on its own, with slot fields for each",
+        `<AddToCartForm name="Mug" price={10} code="MUG-1"
+          childProducts={[{ name: "Lid", price: 2, code: "LID-1", customOptions: { color: "Red{p+1}" } }, { name: "Spoon", price: 1, code: "SPOON-1", isChild: false }]}>
+          <select name="size" data-foxy-product="LID-1"><option>S</option><option value="M{p+1}">M</option></select>
+          <input type="radio" name="finish" value="Matte" data-foxy-product="SPOON-1">
+          <input type="checkbox" name="gift wrap" value="Yes" data-foxy-product="LID-1">
+          <input type="text" name="engraving" value="" data-foxy-product="SPOON-1">
+          <input type="hidden" name="note" value="Hi"><input type="hidden" name="2:extra" value="E">
         </AddToCartForm>`,
       ],
     ])("for %s", async (_, markup) => {

@@ -8,32 +8,43 @@ import {
 import {
   builtInProp,
   cartParams,
+  childPrefix,
   isBlank,
   isBuiltInParameter,
+  isCartField,
+  isChildProduct,
+  numberedProducts,
+  PARENT_CODE_REASON,
   omitEmptyParams,
+  PRODUCT_PREFIX,
   productError,
-  productParams,
   propFor,
   type CartProps,
+  type ChildProductProps,
+  type NumberedProduct,
   type Param,
   type ProductContext,
   type ProductProps,
 } from "./params.ts";
 import {
+  fieldSigner,
   OPEN_MARKER,
-  productSigner,
   signParams,
   type FieldSignature,
-  type ProductSigner,
+  type FieldSigner,
 } from "./signing.ts";
 
 type Element = DefaultTreeAdapterTypes.Element;
 type ParentNode = DefaultTreeAdapterTypes.ParentNode;
 type Template = DefaultTreeAdapterTypes.Template;
 
-/** A form's product props and cart props, split from its attributes, and where it's rendered. */
+/**
+ * A form's product props, its child products and cart props, split from its attributes, and where
+ * it's rendered.
+ */
 export interface FormProps {
   product: ProductProps;
+  childProducts: readonly ChildProductProps[];
   cart: CartProps;
   context: ProductContext;
   /**
@@ -53,54 +64,71 @@ export interface FormContent {
 }
 
 /**
- * Renders a form's props as hidden fields and checks its rendered slot against them. The main
- * product's price may come from a slot field instead of the `price` prop, and its code from a slot
- * field with a fixed value instead of the `code` prop. Removes
- * {@link OPEN_MARKER} from the slot's values. With product verification on, signs the fields with
- * the main product's code. Throws a build error for a field set both by a prop and in the slot, and
+ * Renders a form's props as hidden fields, its child products numbered after the main product, and
+ * checks its rendered slot against them. A slot field belongs to the main product, or to the product
+ * whose `code` prop its `data-foxy-product` attribute names, and is numbered for it. A product's
+ * price may come from a slot field instead of the `price` prop, and the main product's code from a
+ * slot field with a fixed value instead of the `code` prop. Removes {@link OPEN_MARKER} from the
+ * slot's values. With product verification on, signs each field for the product it's numbered for,
+ * or else for the main product. Throws a build error for a field set both by a
+ * prop and in the slot, for a `data-foxy-product` code that matches no product or more than one, and
  * for the props' own errors.
  */
 export async function formContent(
   slotHtml: string,
-  { product, cart, context, secret }: FormProps,
+  { product, childProducts, cart, context, secret }: FormProps,
 ): Promise<FormContent> {
   const productVerification = secret !== undefined;
   const fragment = parseFragment(slotHtml);
+  // First, so that the checks below see each field under the name it's sent with.
+  targetProducts(fragment, product, childProducts, context);
   const slotFields = [...submittedFields(fragment)];
-  const priceInSlot = slotFields.some(({ name }) => name === "price");
-  // Only checked when it's needed: with product verification off, a code field is like any other.
-  const codeInSlot =
-    productVerification && isBlank(product.code)
-      ? fixedCode(slotFields, product, context)
+  const slotNames = new Set(slotFields.map(({ name }) => name));
+  // Only checked when the main product's code is needed: to sign it, or as its child products'
+  // parent code. Otherwise, a code field is like any other.
+  const slotCode =
+    (productVerification || childProducts.some(isChildProduct)) &&
+    isBlank(product.code)
+      ? fixedCode(slotFields, product, context, productVerification)
       : undefined;
-  const fields = [
-    ...productParams(product, context, {
-      priceInSlot,
-      codeInSlot: codeInSlot !== undefined,
-      productVerification,
-    }),
-    ...cartParams(cart, product, context),
-  ];
-  const propFields = new Set(fields.map(([name]) => name));
+  const products = numberedProducts(product, childProducts, context, {
+    priceInSlot: (prefix) => slotNames.has(`${prefix}price`),
+    slotCode,
+    productVerification,
+  });
+  const cartFields = cartParams(cart, product, context);
+  const fields = [...products.flatMap(({ params }) => params), ...cartFields];
+  // The product, and its prefix, that each prop field belongs to. Cart fields count as the main
+  // product's, which takes the cart props.
+  const owners = new Map<string, Pick<NumberedProduct, "product" | "prefix">>();
+  for (const { params, ...owner } of [
+    ...products,
+    { product, prefix: "", params: cartFields },
+  ]) {
+    for (const [name] of params) owners.set(name, owner);
+  }
   for (const { name } of slotFields) {
-    if (propFields.has(name)) {
-      throw productError(
-        product,
-        context,
-        `has the field "${name}" set both by a prop and in the slot.`,
-        `Remove \`${propFor(name)}\` or the slot's "${name}" field.`,
-      );
-    }
+    const owner = owners.get(name);
+    if (owner === undefined) continue;
+    const parameter = name.slice(owner.prefix.length);
+    throw productError(
+      owner.product,
+      context,
+      `has the field "${name}" set both by a prop and in the slot.`,
+      parameter === "parent_code"
+        ? `Remove the slot's "${name}" field: a child product's parent code is set for you.`
+        : `Remove \`${propFor(parameter)}\` or the slot's "${name}" field.`,
+    );
   }
   // Foxy drops an empty field, so a prop with an empty value is left out, as in links.
   let sentFields = omitEmptyParams(fields);
   if (secret !== undefined) {
-    // With product verification on, `productParams` has checked that the product has a code.
-    const code = codeInSlot ?? String(product.code);
-    const sign = await productSigner(code, secret);
+    // With product verification on, `numberedProducts` has checked that every product has a code.
+    const sign = await fieldSigner(products, secret);
     // Signed before the markers are removed, to tell a field marked open from an empty one.
-    await signSlot(fragment, sign, (name, element) => {
-      throw accidentallyOpenError(name, element, code, product, context);
+    await signSlot(fragment, sign, (field, element) => {
+      const owner = products.find(({ prefix }) => prefix === field.prefix)!;
+      throw accidentallyOpenError(field, element, owner, context);
     });
     sentFields = await signParams(sentFields, sign);
   }
@@ -109,17 +137,160 @@ export async function formContent(
   return { fields: sentFields, slot: serialize(fragment) };
 }
 
+/** The attribute that points a slot field at a product in the form, by the product's code. */
+const TARGET_ATTRIBUTE = "data-foxy-product";
+
+/**
+ * Gives each slot field with a {@link TARGET_ATTRIBUTE} attribute, template contents included, the
+ * multi-product prefix of the product whose code it names, and removes the attribute. The code is a
+ * `code` prop, or the main product's code set by a fixed slot field. A field already numbered for
+ * that product keeps its name. A field without the attribute belongs to the main product, or to
+ * the product it's numbered for. Throws a build error for a code that matches no product or more
+ * than one, for a field numbered for another product than the one it names, for a field numbered
+ * for no product in the form, and for a field that applies to the whole cart pointed at, or
+ * numbered for, another product.
+ */
+function targetProducts(
+  fragment: ParentNode,
+  product: ProductProps,
+  childProducts: readonly ChildProductProps[],
+  context: ProductContext,
+): void {
+  const mainCode = isBlank(product.code)
+    ? soleFixedCode(fragment)
+    : product.code;
+  const prefixes = new Set(childProducts.map((_, index) => childPrefix(index)));
+  const codes = [
+    { code: mainCode, prefix: "" },
+    ...childProducts.map(({ code }, index) => ({
+      code,
+      prefix: childPrefix(index),
+    })),
+  ].filter(({ code }) => !isBlank(code));
+  for (const { name, element } of [
+    ...submittedFields(fragment, { templates: true }),
+  ]) {
+    const target = attribute(element, TARGET_ATTRIBUTE);
+    if (target === undefined) {
+      checkNumberedField(name, prefixes, product, context);
+      continue;
+    }
+    const matches = codes.filter(({ code }) => String(code) === target);
+    const field = `has a "${name}" field in the slot with ${TARGET_ATTRIBUTE}="${target}"`;
+    if (matches.length === 0) {
+      throw productError(
+        product,
+        context,
+        `${field}, which matches no product's \`code\`.`,
+        codes.length === 0
+          ? `Give the product it's for a code, such as code="LID-1".`
+          : `Use the code of a product in the form: ${codes.map(({ code }) => `"${code}"`).join(", ")}.`,
+      );
+    }
+    if (matches.length > 1) {
+      throw productError(
+        product,
+        context,
+        `${field}, which matches more than one product's \`code\`.`,
+        "Give each product in the form its own code.",
+      );
+    }
+    const { prefix } = matches[0]!;
+    // A field already numbered for the product keeps its name: Foxy reads `2:2:price` as the
+    // field `2:price` of product 2, not as its price.
+    const written = PRODUCT_PREFIX.exec(name)?.[0];
+    const bare = name.slice(written?.length ?? 0);
+    // Numbered for a product, Foxy stores such a field as a product option, or drops it.
+    if (prefix !== "" && isCartField(bare)) {
+      throw productError(
+        product,
+        context,
+        `${field}, but "${bare}" applies to the whole cart.`,
+        `Remove ${TARGET_ATTRIBUTE}${written ? ` and the "${written}" prefix` : ""}: Foxy only applies "${bare}" to the cart when it isn't numbered for a product.`,
+      );
+    }
+    if (written === undefined) {
+      setAttribute(element, "name", `${prefix}${name}`);
+    } else if (written !== prefix) {
+      throw productError(
+        product,
+        context,
+        `${field}, but its prefix is another product's.`,
+        `Remove the "${written}" prefix: the field is numbered for the product it names.`,
+      );
+    }
+    removeAttribute(element, TARGET_ATTRIBUTE);
+  }
+}
+
+/**
+ * Throws a build error for a slot field numbered by hand, such as `2:color`, for a product that
+ * isn't in the form (`prefixes` holds those of the main product's child products), or for a field
+ * that applies to the whole cart numbered for a product, such as `2:coupon`.
+ */
+function checkNumberedField(
+  name: string,
+  prefixes: ReadonlySet<string>,
+  product: ProductProps,
+  context: ProductContext,
+): void {
+  const written = PRODUCT_PREFIX.exec(name)?.[0];
+  if (written === undefined) return;
+  if (!prefixes.has(written)) {
+    throw productError(
+      product,
+      context,
+      `has a "${name}" field in the slot, numbered for no product in the form.`,
+      `Products are numbered for you: remove the "${written}" prefix, and point the field at a product with ${TARGET_ATTRIBUTE} and its code.`,
+    );
+  }
+  const bare = name.slice(written.length);
+  // Numbered for a product, Foxy stores such a field as a product option, or drops it.
+  if (isCartField(bare)) {
+    throw productError(
+      product,
+      context,
+      `has a "${name}" field in the slot, but "${bare}" applies to the whole cart.`,
+      `Remove the "${written}" prefix: Foxy only applies "${bare}" to the cart when it isn't numbered for a product.`,
+    );
+  }
+}
+
+/**
+ * The main product's code if the slot sets it with exactly one fixed, non-blank `code` field that
+ * isn't pointed at another product. Unlike {@link fixedCode}, never throws: that check runs later,
+ * where the code is needed.
+ */
+function soleFixedCode(fragment: ParentNode): string | undefined {
+  const codeFields = [...submittedFields(fragment)].filter(
+    ({ name, element }) =>
+      name === "code" && attribute(element, TARGET_ATTRIBUTE) === undefined,
+  );
+  if (codeFields.length !== 1) return undefined;
+  const [{ element }] = codeFields as [SubmittedField];
+  if (!isFixedValue(element)) return undefined;
+  const code = fieldCode(element);
+  return isBlank(code) ? undefined : code;
+}
+
+/** The value a `code` field with a fixed value sends. */
+function fieldCode(element: Element): string | undefined {
+  return element.tagName === "textarea"
+    ? textOf(element)
+    : attribute(element, "value");
+}
+
 /**
  * The build error for a slot field of a built-in parameter that's signed as open, so that
  * customers can set it, without being marked {@link OPEN_MARKER}.
  */
 function accidentallyOpenError(
-  name: string,
+  field: FieldSignature,
   element: Element,
-  code: string,
-  product: ProductProps,
+  { product, code, childIndex }: NumberedProduct,
   context: ProductContext,
 ) {
+  const name = field.parameter;
   const prop = builtInProp(name);
   const fixed = prop
     ? `set it with \`${prop}\` and remove the field, or give the field a fixed value`
@@ -133,7 +304,7 @@ function accidentallyOpenError(
         : `Give each of its choices a value. Otherwise, ${fixed}`;
   return productError(
     product,
-    context,
+    { ...context, childIndex },
     `with code "${code}" has a "${name}" field in the slot that customers can set, and "${name}" is a built-in Foxy parameter.`,
     `${hint}, such as a hidden input.`,
   );
@@ -141,13 +312,15 @@ function accidentallyOpenError(
 
 /**
  * The product's code, if the slot sets it with one fixed, non-blank value, which every field can be
- * signed with. Throws a build error for a code field that customers can change, or that isn't sent,
- * and for more than one code field.
+ * signed with, and child products can name as their parent code. Throws a build error for a code
+ * field that customers can change, or that isn't sent, and for more than one code field. The error
+ * explains why the code must be fixed: for `productVerification`, or else for child products.
  */
 function fixedCode(
   slotFields: SubmittedField[],
   product: ProductProps,
   context: ProductContext,
+  productVerification: boolean,
 ): string | undefined {
   const codeFields = slotFields.filter(({ name }) => name === "code");
   if (codeFields.length === 0) return undefined;
@@ -156,7 +329,9 @@ function fixedCode(
       product,
       context,
       `has a "code" field in the slot that isn't a fixed value.`,
-      'Product verification signs every field with one product code. Give the product a code prop, such as code="MUG-1", or use a hidden input. To change the code with an option, use a code modifier in the option\'s value.',
+      productVerification
+        ? 'Product verification signs every field with one product code. Give the product a code prop, such as code="MUG-1", or use a hidden input. To change the code with an option, use a code modifier in the option\'s value.'
+        : `${PARENT_CODE_REASON}, which must be fixed. Give the product a code prop, such as code="MUG-1", or use a hidden input.`,
     );
   }
   if (codeFields.length > 1) {
@@ -168,10 +343,7 @@ function fixedCode(
     );
   }
   const [{ element }] = codeFields as [SubmittedField];
-  const code =
-    element.tagName === "textarea"
-      ? textOf(element)
-      : attribute(element, "value");
+  const code = fieldCode(element);
   return isBlank(code) ? undefined : code;
 }
 
@@ -200,13 +372,14 @@ function isFixedValue(element: Element): boolean {
  * Signs the slot's fields, template contents included: select options and radios on the value, as
  * `value||signature`; other fields on the name, as `name||signature`. Signs as open a field that
  * customers can type into (see {@link isEditable}), and a field whose value is empty or
- * {@link OPEN_MARKER}, except an option with an empty value, which is left unsigned. Calls `rejectOpen` for a built-in parameter other than `quantity` signed as
- * open without the marker. Fields the signer leaves unsigned are unchanged.
+ * {@link OPEN_MARKER}, except an option with an empty value, which is left unsigned. Calls
+ * `rejectOpen` for a built-in parameter other than `quantity` signed as open without the marker,
+ * whichever product it's for. Fields the signer leaves unsigned are unchanged.
  */
 async function signSlot(
   fragment: ParentNode,
-  sign: ProductSigner,
-  rejectOpen: (name: string, element: Element) => never,
+  sign: FieldSigner,
+  rejectOpen: (field: FieldSignature, element: Element) => never,
 ): Promise<void> {
   for (const { name, element } of [
     ...submittedFields(fragment, { templates: true }),
@@ -214,14 +387,15 @@ async function signSlot(
     const markedOpen = isOpen(element);
     const signOpenable = async (value: string) => {
       const field = await sign(name, markedOpen ? "" : value);
-      // Checked on the name as Foxy reads it, so that spaces can't hide a built-in parameter.
+      // Checked on the name as Foxy reads it, without the product's prefix, so that neither spaces
+      // nor a prefix can hide a built-in parameter.
       if (
         field?.open &&
         !markedOpen &&
-        field.name !== "quantity" &&
-        isBuiltInParameter(field.name)
+        field.parameter !== "quantity" &&
+        isBuiltInParameter(field.parameter)
       ) {
-        rejectOpen(field.name, element);
+        rejectOpen(field, element);
       }
       return field;
     };
@@ -534,6 +708,11 @@ function setAttribute(element: Element, name: string, value: string): void {
   const attr = element.attrs.find((attr) => attr.name === name);
   if (attr) attr.value = value;
   else element.attrs.push({ name, value });
+}
+
+/** Removes `element`'s attribute `name`, if it has it. */
+function removeAttribute(element: Element, name: string): void {
+  element.attrs = element.attrs.filter((attr) => attr.name !== name);
 }
 
 /** Whether `element` is an HTML `template`, whose contents are kept apart from its children. */

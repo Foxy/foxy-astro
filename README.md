@@ -134,6 +134,54 @@ Foxy's [product parameters](https://www.foxy.io/help/categories/product-paramete
 
 Values can use Foxy's [option modifiers](https://www.foxy.io/help/articles/modify-price-weight-code-or-category-with-option-modifiers), such as `{p+3}` to add 3 to the price.
 
+### Child products
+
+`childProducts` adds further products with the main one, in one form or link. Each takes the same props as the main product, except `sessionVariables` and the cart props, which apply to the whole cart:
+
+```astro
+<AddToCartForm
+  name="Mug"
+  price={12.5}
+  code="MUG-1"
+  childProducts={[
+    { name: "Lid", price: 2 },
+    { name: "Coaster set", price: 8, isChild: false },
+  ]}
+>
+  <button type="submit">Add to cart</button>
+</AddToCartForm>
+```
+
+- Products are child products by default: Foxy links each one to the main product by its `code`, and removes it from the cart with it. So the main product needs a `code`.
+- `isChild: false` adds the product on its own.
+
+In a form, a field you write belongs to the main product. To point it at another product, give it `data-foxy-product` with that product's `code`. The component numbers the field for that product and removes the attribute:
+
+```astro
+<AddToCartForm
+  name="Mug"
+  price={12.5}
+  code="MUG-1"
+  childProducts={[{ name: "Lid", price: 2, code: "LID-1" }]}
+>
+  <select name="color" data-foxy-product="LID-1">
+    <option>Red</option>
+    <option>Blue</option>
+  </select>
+  <input type="hidden" name="quantity" value="0" data-foxy-product="LID-1" />
+  <label>
+    <input
+      type="checkbox"
+      name="quantity"
+      value="1"
+      data-foxy-product="LID-1"
+    />
+    Add a lid
+  </label>
+  <button type="submit">Add to cart</button>
+</AddToCartForm>
+```
+
 ### Session variables
 
 `sessionVariables` stores [session variables](https://www.foxy.io/help/articles/pass-session-variables-through-the-cart) on the whole cart rather than on the product. Each key is sent with Foxy's `h:` prefix: `sessionVariables={{ referrer: "spring-fair" }}` sends `h:referrer=spring-fair`.
@@ -178,7 +226,7 @@ To use it:
 
 With `productVerification` on:
 
-- Every product needs a `code` prop, because each product is signed with its code.
+- Every product needs a `code` prop, each product in `childProducts` included, because each product is signed with its code.
 - A page with a form or link fails if `FOXY_STORE_SECRET` isn't set: when you build, for prerendered pages, and when it's requested, for pages rendered on demand.
 
 ## Customer portal
