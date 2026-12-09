@@ -10,7 +10,7 @@ import {
   type CartProps,
   type ProductProps,
 } from "./params.ts";
-import { signLinkParams } from "./signing.ts";
+import { productSigner, signParams } from "./signing.ts";
 import { storeSecret } from "./verification.ts";
 
 /**
@@ -37,7 +37,10 @@ const href = cartUrl(
   config.hostedCartUrl,
   secret === undefined
     ? params
-    : await signLinkParams(params, String(product.code), secret),
+    : await signParams(
+        params,
+        await productSigner(String(product.code), secret),
+      ),
 );
 ---
 

@@ -22,22 +22,21 @@ const { product, cart, attributes } = splitProps(Astro.props, [
   "method",
 ]);
 const context = { component: "<AddToCartForm>", page: Astro.url.pathname };
-// Checked before anything else, so that a missing secret fails the first page that needs it.
-if (config.productVerification) storeSecret();
-const { fields, slot } = formContent(
+// Read before anything else, so that a missing secret fails the first page that needs it.
+const secret = config.productVerification ? storeSecret() : undefined;
+const { fields, slot } = await formContent(
   Astro.slots.has("default") ? await Astro.slots.render("default") : "",
-  {
-    product,
-    cart,
-    context,
-    productVerification: config.productVerification,
-  },
+  { product, cart, context, secret },
 );
 ---
 
 <form {...attributes} action={config.hostedCartUrl} method="post">
-  {fields.map(([name, value]) => (
-    <input type="hidden" name={name} value={value} />
+  {fields.map(([name, value, signature]) => (
+    <input
+      type="hidden"
+      name={signature === undefined ? name : `${name}||${signature}`}
+      value={value}
+    />
   ))}
   <Fragment set:html={slot} />
 </form>

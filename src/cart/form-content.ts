@@ -6,8 +6,11 @@ import {
   type DefaultTreeAdapterTypes,
 } from "parse5";
 import {
+  builtInProp,
   cartParams,
   isBlank,
+  isBuiltInParameter,
+  omitEmptyParams,
   productError,
   productParams,
   propFor,
@@ -16,6 +19,13 @@ import {
   type ProductContext,
   type ProductProps,
 } from "./params.ts";
+import {
+  OPEN_MARKER,
+  productSigner,
+  signParams,
+  type FieldSignature,
+  type ProductSigner,
+} from "./signing.ts";
 
 type Element = DefaultTreeAdapterTypes.Element;
 type ParentNode = DefaultTreeAdapterTypes.ParentNode;
@@ -26,11 +36,17 @@ export interface FormProps {
   product: ProductProps;
   cart: CartProps;
   context: ProductContext;
-  /** Whether products are signed for product verification. */
-  productVerification: boolean;
+  /**
+   * The store's secret when product verification is on, which the form's fields are signed with;
+   * `undefined` when it's off.
+   */
+  secret: string | undefined;
 }
 
-/** What goes inside a form: the hidden fields rendered from props, and the slot's HTML. */
+/**
+ * What goes inside a form: the hidden fields rendered from props, with their signatures when
+ * they're signed, and the slot's HTML.
+ */
 export interface FormContent {
   fields: Param[];
   slot: string;
@@ -40,25 +56,27 @@ export interface FormContent {
  * Renders a form's props as hidden fields and checks its rendered slot against them. The main
  * product's price may come from a slot field instead of the `price` prop, and its code from a slot
  * field with a fixed value instead of the `code` prop. Removes
- * {@link OPEN_MARKER} from the slot's values. Throws a build error for a field set both by a prop
- * and in the slot, and for the props' own errors.
+ * {@link OPEN_MARKER} from the slot's values. With product verification on, signs the fields with
+ * the main product's code. Throws a build error for a field set both by a prop and in the slot, and
+ * for the props' own errors.
  */
-export function formContent(
+export async function formContent(
   slotHtml: string,
-  { product, cart, context, productVerification }: FormProps,
-): FormContent {
+  { product, cart, context, secret }: FormProps,
+): Promise<FormContent> {
+  const productVerification = secret !== undefined;
   const fragment = parseFragment(slotHtml);
   const slotFields = [...submittedFields(fragment)];
   const priceInSlot = slotFields.some(({ name }) => name === "price");
   // Only checked when it's needed: with product verification off, a code field is like any other.
   const codeInSlot =
-    productVerification &&
-    isBlank(product.code) &&
-    hasFixedCode(slotFields, product, context);
+    productVerification && isBlank(product.code)
+      ? fixedCode(slotFields, product, context)
+      : undefined;
   const fields = [
     ...productParams(product, context, {
       priceInSlot,
-      codeInSlot,
+      codeInSlot: codeInSlot !== undefined,
       productVerification,
     }),
     ...cartParams(cart, product, context),
@@ -74,23 +92,65 @@ export function formContent(
       );
     }
   }
+  // Foxy drops an empty field, so a prop with an empty value is left out, as in links.
+  let sentFields = omitEmptyParams(fields);
+  if (secret !== undefined) {
+    // With product verification on, `productParams` has checked that the product has a code.
+    const code = codeInSlot ?? String(product.code);
+    const sign = await productSigner(code, secret);
+    // Signed before the markers are removed, to tell a field marked open from an empty one.
+    await signSlot(fragment, sign, (name, element) => {
+      throw accidentallyOpenError(name, element, code, product, context);
+    });
+    sentFields = await signParams(sentFields, sign);
+  }
   removeOpenMarkers(fragment);
   keepLeadingNewlines(fragment);
-  return { fields, slot: serialize(fragment) };
+  return { fields: sentFields, slot: serialize(fragment) };
 }
 
 /**
- * Whether the slot sets the product's code with one fixed, non-blank value, which every field can
- * be signed with. Throws a build error for a code field that customers can change, or that isn't
- * sent, and for more than one code field.
+ * The build error for a slot field of a built-in parameter that's signed as open, so that
+ * customers can set it, without being marked {@link OPEN_MARKER}.
  */
-function hasFixedCode(
+function accidentallyOpenError(
+  name: string,
+  element: Element,
+  code: string,
+  product: ProductProps,
+  context: ProductContext,
+) {
+  const prop = builtInProp(name);
+  const fixed = prop
+    ? `set it with \`${prop}\` and remove the field, or give the field a fixed value`
+    : "give the field a fixed value";
+  const where = signedOn(element);
+  const hint =
+    where === "text" || (where === "name" && inputType(element) === "hidden")
+      ? `To let customers set it on purpose${name === "price" ? ", such as for a donation" : ""}, give the field the value "${OPEN_MARKER}". Otherwise, ${fixed}`
+      : where === "name"
+        ? `Give it a value. Otherwise, ${fixed}`
+        : `Give each of its choices a value. Otherwise, ${fixed}`;
+  return productError(
+    product,
+    context,
+    `with code "${code}" has a "${name}" field in the slot that customers can set, and "${name}" is a built-in Foxy parameter.`,
+    `${hint}, such as a hidden input.`,
+  );
+}
+
+/**
+ * The product's code, if the slot sets it with one fixed, non-blank value, which every field can be
+ * signed with. Throws a build error for a code field that customers can change, or that isn't sent,
+ * and for more than one code field.
+ */
+function fixedCode(
   slotFields: SubmittedField[],
   product: ProductProps,
   context: ProductContext,
-): boolean {
+): string | undefined {
   const codeFields = slotFields.filter(({ name }) => name === "code");
-  if (codeFields.length === 0) return false;
+  if (codeFields.length === 0) return undefined;
   if (!codeFields.every(({ element }) => isFixedValue(element))) {
     throw productError(
       product,
@@ -108,11 +168,11 @@ function hasFixedCode(
     );
   }
   const [{ element }] = codeFields as [SubmittedField];
-  return !isBlank(
+  const code =
     element.tagName === "textarea"
       ? textOf(element)
-      : attribute(element, "value"),
-  );
+      : attribute(element, "value");
+  return isBlank(code) ? undefined : code;
 }
 
 /**
@@ -126,7 +186,7 @@ function isFixedValue(element: Element): boolean {
   const readonly = attribute(element, "readonly") !== undefined;
   switch (element.tagName) {
     case "input": {
-      const type = attribute(element, "type")?.toLowerCase() ?? "text";
+      const type = inputType(element);
       return type === "hidden" || (type === "text" && readonly);
     }
     case "textarea":
@@ -136,8 +196,206 @@ function isFixedValue(element: Element): boolean {
   }
 }
 
-/** Foxy's marker for a field value the customer enters. */
-const OPEN_MARKER = "--OPEN--";
+/**
+ * Signs the slot's fields, template contents included: select options and radios on the value, as
+ * `value||signature`; other fields on the name, as `name||signature`. Signs as open a field that
+ * customers can type into (see {@link isEditable}), and a field whose value is empty or
+ * {@link OPEN_MARKER}, except an option with an empty value, which is left unsigned. Calls `rejectOpen` for a built-in parameter other than `quantity` signed as
+ * open without the marker. Fields the signer leaves unsigned are unchanged.
+ */
+async function signSlot(
+  fragment: ParentNode,
+  sign: ProductSigner,
+  rejectOpen: (name: string, element: Element) => never,
+): Promise<void> {
+  for (const { name, element } of [
+    ...submittedFields(fragment, { templates: true }),
+  ]) {
+    const markedOpen = isOpen(element);
+    const signOpenable = async (value: string) => {
+      const field = await sign(name, markedOpen ? "" : value);
+      // Checked on the name as Foxy reads it, so that spaces can't hide a built-in parameter.
+      if (
+        field?.open &&
+        !markedOpen &&
+        field.name !== "quantity" &&
+        isBuiltInParameter(field.name)
+      ) {
+        rejectOpen(field.name, element);
+      }
+      return field;
+    };
+    switch (signedOn(element)) {
+      case "name":
+        signName(element, await signOpenable(submittedValue(element)));
+        break;
+      case "text":
+        signName(
+          element,
+          await signOpenable(isEditable(element) ? "" : textValue(element)),
+        );
+        break;
+      case "value": {
+        const value = submittedValue(element);
+        signValue(element, value, await signOpenable(value));
+        break;
+      }
+      case "options":
+        for (const option of elements(element)) {
+          if (option.tagName !== "option") continue;
+          const value = optionValue(option);
+          // Left unsigned: Foxy drops an empty value, and signed as open, a placeholder option
+          // would let customers send any value.
+          if (value === "") continue;
+          signValue(option, value, await signOpenable(value));
+        }
+        break;
+    }
+  }
+}
+
+/** Sets `element`'s name to `name||signature`, or `name||signature||open`, if it's signed. */
+function signName(element: Element, field: FieldSignature | undefined): void {
+  if (!field) return;
+  const open = field.open ? "||open" : "";
+  setAttribute(element, "name", `${field.name}||${field.signature}${open}`);
+}
+
+/** Sets `element`'s value to `value||signature`, or `||open||signature`, if it's signed. */
+function signValue(
+  element: Element,
+  value: string,
+  field: FieldSignature | undefined,
+): void {
+  if (!field) return;
+  const signed = field.open ? "||open" : value;
+  setAttribute(element, "value", `${signed}||${field.signature}`);
+}
+
+/**
+ * Where a slot field is signed: on its `name`, on its `value`, or on the value of each of its
+ * options. `text` for text-like inputs and textareas, also signed on the name, whose value
+ * customers may be able to change. `undefined` for file inputs, which aren't signed.
+ */
+function signedOn(
+  element: Element,
+): "name" | "text" | "value" | "options" | undefined {
+  switch (element.tagName) {
+    case "select":
+      return "options";
+    case "button":
+      return "name";
+    case "textarea":
+      return "text";
+    case "input":
+      switch (inputType(element)) {
+        case "radio":
+          return "value";
+        case "checkbox":
+        case "hidden":
+        case "submit":
+          return "name";
+        case "file":
+          return undefined;
+        default:
+          return "text";
+      }
+  }
+  return undefined;
+}
+
+/** Input types whose value the `readonly` attribute stops customers from changing. */
+const READONLY_INPUT_TYPES = new Set([
+  "text",
+  "search",
+  "url",
+  "tel",
+  "email",
+  "password",
+  "date",
+  "month",
+  "week",
+  "time",
+  "datetime-local",
+  "number",
+]);
+
+/**
+ * Whether customers can change the value of a text-like input or textarea: it isn't disabled, and
+ * it isn't `readonly` (which doesn't apply to inputs such as ranges and colour pickers).
+ */
+function isEditable(element: Element): boolean {
+  if (attribute(element, "disabled") !== undefined) return false;
+  const readonly = attribute(element, "readonly") !== undefined;
+  return element.tagName === "textarea"
+    ? !readonly
+    : !(readonly && READONLY_INPUT_TYPES.has(inputType(element)));
+}
+
+/** The value a text-like input or textarea starts with. */
+function textValue(element: Element): string {
+  return (
+    (element.tagName === "textarea"
+      ? textOf(element)
+      : attribute(element, "value")) ?? ""
+  );
+}
+
+/** The value a button or input submits: its `value`, or "on" for a checkbox or radio without one. */
+function submittedValue(element: Element): string {
+  const value = attribute(element, "value");
+  if (value !== undefined) return value;
+  const type = inputType(element);
+  return element.tagName === "input" &&
+    (type === "checkbox" || type === "radio")
+    ? "on"
+    : "";
+}
+
+/** The input types browsers know. Any other type, or none, is a text input. */
+const INPUT_TYPES = new Set([
+  ...READONLY_INPUT_TYPES,
+  "hidden",
+  "range",
+  "color",
+  "checkbox",
+  "radio",
+  "file",
+  "submit",
+  "image",
+  "reset",
+  "button",
+]);
+
+/** An input's type as browsers read it: lowercase, and "text" when it's missing or unknown. */
+function inputType(element: Element): string {
+  const type = attribute(element, "type")?.toLowerCase();
+  return type !== undefined && INPUT_TYPES.has(type) ? type : "text";
+}
+
+/**
+ * The value an option submits: its `value`, or else its text, with whitespace collapsed and
+ * trimmed, as browsers read it.
+ */
+function optionValue(option: Element): string {
+  return (
+    attribute(option, "value") ??
+    descendantText(option)
+      .replace(/[\t\n\f\r ]+/g, " ")
+      .replace(/^ | $/g, "")
+  );
+}
+
+/** The text under `node`, scripts left out. */
+function descendantText(node: ParentNode): string {
+  return node.childNodes
+    .map((child) => {
+      if (defaultTreeAdapter.isTextNode(child)) return child.value;
+      if (!("tagName" in child) || child.tagName === "script") return "";
+      return descendantText(child);
+    })
+    .join("");
+}
 
 /** Whether `element` is an input or textarea whose value is exactly {@link OPEN_MARKER}. */
 function isOpen(element: Element): boolean {
@@ -230,11 +488,14 @@ interface SubmittedField {
 }
 
 /**
- * The form fields under `node` that can submit a value under their name, in document order.
- * Template contents are left out: they aren't part of the form until a script adds them.
+ * The form fields under `node` that can submit a value under their name, in document order. With
+ * `templates`, the fields inside `template` elements too, which a script can add to the form.
  */
-function* submittedFields(node: ParentNode): Generator<SubmittedField> {
-  for (const element of elements(node)) {
+function* submittedFields(
+  node: ParentNode,
+  { templates = false }: { templates?: boolean } = {},
+): Generator<SubmittedField> {
+  for (const element of elements(node, { templates })) {
     const name = submittedName(element);
     if (name) yield { name, element };
   }
@@ -268,10 +529,11 @@ function attribute(element: Element, name: string): string | undefined {
   return element.attrs.find((attr) => attr.name === name)?.value;
 }
 
-/** Sets `element`'s existing attribute `name` to `value`, keeping its place. */
+/** Sets `element`'s attribute `name` to `value`, keeping its place, or adding it at the end. */
 function setAttribute(element: Element, name: string, value: string): void {
   const attr = element.attrs.find((attr) => attr.name === name);
   if (attr) attr.value = value;
+  else element.attrs.push({ name, value });
 }
 
 /** Whether `element` is an HTML `template`, whose contents are kept apart from its children. */

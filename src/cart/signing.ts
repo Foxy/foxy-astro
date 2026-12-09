@@ -73,30 +73,69 @@ function isExcluded(name: string): boolean {
   return EXCLUDED_PREFIXES.some((prefix) => lowercase.startsWith(prefix));
 }
 
+/** Foxy's marker for a field value the customer enters. */
+export const OPEN_MARKER = "--OPEN--";
+
+/** A field's name as Foxy reads it, and its signature. */
+export interface FieldSignature {
+  /** The field's name with any spaces as underscores, as Foxy reads it. */
+  name: string;
+  signature: string;
+  /** Whether the field is signed as open, for the customer to fill in. */
+  open: boolean;
+}
+
 /**
- * Signs a product's parameters for a link, with the product's code and the store's secret. Each
- * parameter gets a signature over the code, its name and its value, except those Foxy leaves out
- * of verification, which are returned as they are. Spaces in a signed name become underscores, as
- * Foxy reads them.
+ * Signs a product's fields. Returns the field's signature over the product's code, the field's
+ * name and its value, or `undefined` for a field that Foxy leaves out of verification. A field
+ * with an empty value is signed as open, with {@link OPEN_MARKER} as its value.
  */
-export async function signLinkParams(
-  params: readonly Param[],
+export type ProductSigner = (
+  name: string,
+  value: string,
+) => Promise<FieldSignature | undefined>;
+
+/** A signer for the fields of the product with `code`, using the store's secret. */
+export async function productSigner(
   code: string,
   secret: string,
-): Promise<Param[]> {
+): Promise<ProductSigner> {
   const key = await hmacKey(secret);
+  return async (name, value) => {
+    if (isExcluded(name)) return undefined;
+    const fieldName = name.replaceAll(" ", "_");
+    const open = value === "";
+    return {
+      name: fieldName,
+      signature: await hmac(
+        key,
+        `${code}${fieldName}${open ? OPEN_MARKER : value}`,
+      ),
+      open,
+    };
+  };
+}
+
+/**
+ * Signs a product's parameters with `sign`. Signed parameters get their signature, followed by
+ * `||open` if they're open, and their name as Foxy reads it; the others are returned as they are.
+ */
+export async function signParams(
+  params: readonly Param[],
+  sign: ProductSigner,
+): Promise<Param[]> {
   const signed: Param[] = [];
   for (const [name, value] of params) {
-    if (isExcluded(name)) {
-      signed.push([name, value]);
-      continue;
-    }
-    const fieldName = name.replaceAll(" ", "_");
-    signed.push([
-      fieldName,
-      value,
-      await hmac(key, `${code}${fieldName}${value}`),
-    ]);
+    const field = await sign(name, value);
+    signed.push(
+      field
+        ? [
+            field.name,
+            value,
+            field.open ? `${field.signature}||open` : field.signature,
+          ]
+        : [name, value],
+    );
   }
   return signed;
 }

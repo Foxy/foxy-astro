@@ -354,6 +354,16 @@ const BUILT_IN_PARAMETERS = new Map<string, string | undefined>([
   ...PARAMETERS_WITHOUT_PROPS.map((name) => [name, undefined] as const),
 ]);
 
+/** Whether `name` is one of Foxy's built-in product or cart parameters, rather than a custom option. */
+export function isBuiltInParameter(name: string): boolean {
+  return BUILT_IN_PARAMETERS.has(name);
+}
+
+/** The prop that sets the built-in parameter `name`, if one does. */
+export function builtInProp(name: string): string | undefined {
+  return BUILT_IN_PARAMETERS.get(name);
+}
+
 /** The prefix Foxy gives session variables. */
 const SESSION_VARIABLE_PREFIX = "h:";
 
