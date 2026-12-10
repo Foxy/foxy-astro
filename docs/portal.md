@@ -492,6 +492,7 @@ import { DefaultAddress } from "@foxy.io/astro/portal";
 - Before sending, the element checks that the street address and country are filled in, that a region is chosen when the country list marks the chosen country as requiring one (only with a country `<select>` and a region select), and the field lengths.
 - When the store refuses a save, the API does not say why, so the element shows one message asking the customer to check the country. The most likely cause is a country the store doesn't ship or bill to.
 - A saved country or region that is not in the store's list is kept as an extra option, so saving other fields does not change it.
+- If the list of countries cannot be loaded, the country select keeps the saved country as its only option, the live region says the list could not be loaded, and the form still saves. A region select likewise falls back to the region input when its list cannot be loaded.
 - The example uses fixed `billing-…` ids and `billing` autocomplete tokens. For the shipping address, change both, so that each `for` and `aria-describedby` points at its own element and the browser fills in the right address.
 - A save that has started is not cancelled when the element is removed from the page.
 
