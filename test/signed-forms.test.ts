@@ -137,13 +137,13 @@ describe("signed forms", () => {
           <button>Add</button>
         </AddToCartForm>`,
       ],
-      // The SDK signs an option with an empty value as open; it's left unsigned here, so it's
-      // left out.
+      // The SDK signs an option or a radio with an empty value as open; they're left unsigned
+      // here, so they're left out.
       [
         "empty and --OPEN-- values in the slot",
         `<AddToCartForm name="Mug" price={10} code="MUG-1">
           <select name="size" required><option>S</option></select>
-          <input type="radio" name="color" value=""><input type="checkbox" name="gift" value="">
+          <input type="checkbox" name="gift" value="">
           <input type="hidden" name="note" value=""><input type="hidden" name="gift note" value="--OPEN--">
         </AddToCartForm>`,
       ],
@@ -256,10 +256,9 @@ describe("signed forms", () => {
   // to fill in.
   it("sign the slot's fields with an empty value as open", async () => {
     const form = await builtForm(
-      `<AddToCartForm name="Mug" price={10} code="MUG-1"><input type="radio" name="color" value=""><input type="checkbox" name="gift" value=""><input type="hidden" name="note" value=""><input type="hidden" name="message" value="--OPEN--"></AddToCartForm>`,
+      `<AddToCartForm name="Mug" price={10} code="MUG-1"><input type="checkbox" name="gift" value=""><input type="hidden" name="note" value=""><input type="hidden" name="message" value="--OPEN--"></AddToCartForm>`,
     );
     expect(fieldsOf(form).slice(3)).toEqual([
-      ["input", "color", `||open||${signature("MUG-1color--OPEN--")}`],
       ["input", `gift||${signature("MUG-1gift--OPEN--")}||open`, ""],
       ["input", `note||${signature("MUG-1note--OPEN--")}||open`, ""],
       ["input", `message||${signature("MUG-1message--OPEN--")}||open`, ""],
@@ -282,6 +281,35 @@ describe("signed forms", () => {
       );
     },
   );
+
+  // Foxy accepts an open signature only on a field's name: on a radio's value, it rejects the add.
+  // An empty radio sends nothing, as Foxy drops an empty value.
+  it.each([
+    ["a custom option", "color"],
+    ["a built-in parameter", "weight"],
+  ])("leave a radio with an empty value unsigned, for %s", async (_, name) => {
+    const form = await builtForm(
+      `<AddToCartForm name="Mug" price={10} code="MUG-1"><input type="radio" name="${name}" value="" checked><input type="radio" name="${name}" value="1"></AddToCartForm>`,
+    );
+    expect(fieldsOf(form).slice(3)).toEqual([
+      ["input", name, ""],
+      ["input", name, `1||${signature(`MUG-1${name}1`)}`],
+    ]);
+  });
+
+  it("fail the build for a radio marked --OPEN--, which Foxy can't accept", async () => {
+    const markup = `<AddToCartForm name="Mug" price={10} code="MUG-1"><input type="radio" name="color" value="--OPEN--"></AddToCartForm>`;
+    const error = await builtForm(markup).catch((error: unknown) => error);
+    expect(error).toMatchObject({
+      message: expect.stringContaining(
+        `product "Mug" with code "MUG-1" has a "color" radio marked "--OPEN--" in the slot, and Foxy accepts no open radio.`,
+      ),
+      hint: 'Customers can\'t type into a radio. Give it a fixed value, or use a text input with the value "--OPEN--".',
+    });
+    await expect(builtForm(markup, false)).resolves.toContain(
+      `<input type="radio" name="color" value="">`,
+    );
+  });
 
   it("leave out props with an empty value", async () => {
     const form = await builtForm(
@@ -485,11 +513,6 @@ describe("signed forms", () => {
           "discount_price_amount",
         ],
         [
-          "a weight radio with an empty value",
-          `<input type="radio" name="weight" value="">`,
-          "weight",
-        ],
-        [
           "an editable parent_code input",
           `<input name="parent_code" value="KIT-1">`,
           "parent_code",
@@ -551,15 +574,6 @@ import { AddToCartForm } from "@foxy.io/astro/cart";
           hint: expect.stringContaining(
             `To let customers set it on purpose, such as for a donation, give the field the value "--OPEN--".`,
           ),
-        });
-      });
-
-      it("hint at giving radios values, rather than --OPEN--", async () => {
-        const error = await builtForm(
-          `<AddToCartForm name="Mug" price={10} code="MUG-1"><input type="radio" name="weight" value=""></AddToCartForm>`,
-        ).catch((error: unknown) => error);
-        expect(error).toMatchObject({
-          hint: "Give each of its choices a value. Otherwise, set it with `weight` and remove the field, or give the field a fixed value, such as a hidden input.",
         });
       });
 

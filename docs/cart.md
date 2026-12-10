@@ -364,6 +364,8 @@ In a link, every product parameter is signed with its value. In a form, the prop
 | `<input type="hidden" name="note" value="">`         | Open, because its value is empty.                                       |
 | `<input type="hidden" name="note" value="--OPEN--">` | Open. The marker is removed.                                            |
 | `<option value="">Choose a size</option>`            | Not signed. Foxy drops an empty value, and the select stays `required`. |
+| `<input type="radio" name="color" value="">`         | Not signed. Foxy drops an empty value.                                  |
+| `<input type="radio" name="color" value="--OPEN--">` | Fails the build: customers can't type into a radio.                     |
 | `<input type="file">`                                | Not signed.                                                             |
 
 `readonly` fixes only text-like inputs and textareas: browsers ignore it on inputs such as a range or a color picker, which stay open.

@@ -126,9 +126,15 @@ export async function formContent(
     // With product verification on, `numberedProducts` has checked that every product has a code.
     const sign = await fieldSigner(products, secret);
     // Signed before the markers are removed, to tell a field marked open from an empty one.
-    await signSlot(fragment, sign, (field, element) => {
-      const owner = products.find(({ prefix }) => prefix === field.prefix)!;
-      throw accidentallyOpenError(field, element, owner, context);
+    const ownerOf = (field: FieldSignature) =>
+      products.find(({ prefix }) => prefix === field.prefix)!;
+    await signSlot(fragment, sign, {
+      accidentallyOpen: (field, element) => {
+        throw accidentallyOpenError(field, element, ownerOf(field), context);
+      },
+      openRadio: (field) => {
+        throw openRadioError(field, ownerOf(field), context);
+      },
     });
     sentFields = await signParams(sentFields, sign);
   }
@@ -295,13 +301,13 @@ function accidentallyOpenError(
   const fixed = prop
     ? `set it with \`${prop}\` and remove the field, or give the field a fixed value`
     : "give the field a fixed value";
+  // Only text-like fields and fields signed on the name can be open: a radio with an empty value
+  // is left unsigned, and one marked open fails the build on its own.
   const where = signedOn(element);
   const hint =
     where === "text" || (where === "name" && inputType(element) === "hidden")
       ? `To let customers set it on purpose${name === "price" ? ", such as for a donation" : ""}, give the field the value "${OPEN_MARKER}". Otherwise, ${fixed}`
-      : where === "name"
-        ? `Give it a value. Otherwise, ${fixed}`
-        : `Give each of its choices a value. Otherwise, ${fixed}`;
+      : `Give it a value. Otherwise, ${fixed}`;
   return productError(
     product,
     { ...context, childIndex },
@@ -369,17 +375,43 @@ function isFixedValue(element: Element): boolean {
 }
 
 /**
+ * The build error for a radio marked {@link OPEN_MARKER}: a radio is signed on its value, and Foxy
+ * accepts an open signature only on a field's name.
+ */
+function openRadioError(
+  field: FieldSignature,
+  { product, code, childIndex }: NumberedProduct,
+  context: ProductContext,
+) {
+  return productError(
+    product,
+    { ...context, childIndex },
+    `with code "${code}" has a "${field.parameter}" radio marked "${OPEN_MARKER}" in the slot, and Foxy accepts no open radio.`,
+    `Customers can't type into a radio. Give it a fixed value, or use a text input with the value "${OPEN_MARKER}".`,
+  );
+}
+
+/** What {@link signSlot} does with a slot field that can't be signed as written. */
+interface SlotRejections {
+  /** A built-in parameter other than `quantity`, signed as open without {@link OPEN_MARKER}. */
+  accidentallyOpen: (field: FieldSignature, element: Element) => never;
+  /** A radio marked {@link OPEN_MARKER}. */
+  openRadio: (field: FieldSignature) => never;
+}
+
+/**
  * Signs the slot's fields, template contents included: select options and radios on the value, as
  * `value||signature`; other fields on the name, as `name||signature`. Signs as open a field that
  * customers can type into (see {@link isEditable}), and a field whose value is empty or
- * {@link OPEN_MARKER}, except an option with an empty value, which is left unsigned. Calls
- * `rejectOpen` for a built-in parameter other than `quantity` signed as open without the marker,
- * whichever product it's for. Fields the signer leaves unsigned are unchanged.
+ * {@link OPEN_MARKER}. Foxy accepts an open signature only on the name, so an option or a radio
+ * with an empty value is left unsigned, and a radio marked open is rejected. Rejects a built-in
+ * parameter other than `quantity` signed as open without the marker, whichever product it's for.
+ * Fields the signer leaves unsigned are unchanged.
  */
 async function signSlot(
   fragment: ParentNode,
   sign: FieldSigner,
-  rejectOpen: (field: FieldSignature, element: Element) => never,
+  reject: SlotRejections,
 ): Promise<void> {
   for (const { name, element } of [
     ...submittedFields(fragment, { templates: true }),
@@ -395,7 +427,7 @@ async function signSlot(
         field.parameter !== "quantity" &&
         isBuiltInParameter(field.parameter)
       ) {
-        rejectOpen(field, element);
+        reject.accidentallyOpen(field, element);
       }
       return field;
     };
@@ -410,7 +442,14 @@ async function signSlot(
         );
         break;
       case "value": {
+        // A radio. Foxy rejects an open signature on a value, and drops an empty value.
+        if (markedOpen) {
+          const field = await sign(name, "");
+          if (field) reject.openRadio(field);
+          break;
+        }
         const value = submittedValue(element);
+        if (value === "") break;
         signValue(element, value, await signOpenable(value));
         break;
       }
@@ -418,8 +457,7 @@ async function signSlot(
         for (const option of elements(element)) {
           if (option.tagName !== "option") continue;
           const value = optionValue(option);
-          // Left unsigned: Foxy drops an empty value, and signed as open, a placeholder option
-          // would let customers send any value.
+          // Left unsigned: Foxy drops an empty value, and rejects an open signature on a value.
           if (value === "") continue;
           signValue(option, value, await signOpenable(value));
         }
@@ -435,15 +473,14 @@ function signName(element: Element, field: FieldSignature | undefined): void {
   setAttribute(element, "name", `${field.name}||${field.signature}${open}`);
 }
 
-/** Sets `element`'s value to `value||signature`, or `||open||signature`, if it's signed. */
+/** Sets `element`'s value to `value||signature`, if it's signed. */
 function signValue(
   element: Element,
   value: string,
   field: FieldSignature | undefined,
 ): void {
   if (!field) return;
-  const signed = field.open ? "||open" : value;
-  setAttribute(element, "value", `${signed}||${field.signature}`);
+  setAttribute(element, "value", `${value}||${field.signature}`);
 }
 
 /**
