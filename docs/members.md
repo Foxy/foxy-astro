@@ -51,7 +51,7 @@ The middleware runs on the server, per request: it reads the visitor's cookie an
 
 Without an adapter there is nothing to run the middleware in production. Pages are prerendered at build time, before any visitor arrives, so no per-visitor check can happen. Adding an adapter is not enough on its own either: with an adapter, a page is still prerendered unless you render it on demand (below).
 
-Pick the adapter for where you deploy. Astro ships official ones for Node.js, Cloudflare, Vercel and Netlify, and others exist for other hosts. The middleware uses only web-standard APIs (`fetch`, `crypto.subtle`, `Request` and `Response`), so it is not tied to one of them; what differs is the host's setup, not the middleware. This package is checked with the Node, Cloudflare and Vercel adapters. `npx astro add <name>` installs the adapter and edits `astro.config.mjs` for you (`node`, `cloudflare`, `vercel`, `netlify`). By hand, it is the package plus one line in the config, next to the `foxy` integration above:
+Pick the adapter for where you deploy. Astro ships official ones for Node.js, Cloudflare, Vercel and Netlify, and others exist for other hosts. The middleware uses only web-standard APIs (`fetch`, `crypto.subtle`, `Request` and `Response`), so it is not tied to one of them; what differs is the host's setup, not the middleware. Builds with the Node, Cloudflare and Vercel adapters are checked (the Node build is also run locally). `npx astro add <name>` installs the adapter and edits `astro.config.mjs` for you (`node`, `cloudflare`, `vercel`, `netlify`). By hand, it is the package plus one line in the config, next to the `foxy` integration above:
 
 Node.js (a standalone server you run yourself, `node dist/server/entry.mjs`):
 
