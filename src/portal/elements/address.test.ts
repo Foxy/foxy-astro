@@ -617,6 +617,88 @@ describe("foxy-astro-default-address: country and region selects", () => {
     );
     expect(writes()).toEqual([]);
   });
+
+  it("keeps the site's own empty option text in both selects", async () => {
+    const slot = SELECT_SLOT.replace(
+      '<select data-foxy="country"></select>',
+      '<select data-foxy="country"><option value="">Choose a country</option></select>',
+    ).replace(
+      '<select data-foxy="region-select"></select>',
+      '<select data-foxy="region-select"><option value="">Choose a state</option></select>',
+    );
+    const element = await mountSignedIn("billing", slot);
+    await vi.waitFor(() =>
+      expect(
+        $<HTMLSelectElement>(element, "country").options.length,
+      ).toBeGreaterThan(1),
+    );
+    expect(options($<HTMLSelectElement>(element, "country"))[0]).toEqual([
+      "",
+      "Choose a country",
+    ]);
+    await vi.waitFor(() =>
+      expect($<HTMLSelectElement>(element, "region-select").value).toBe("TX"),
+    );
+    expect(options($<HTMLSelectElement>(element, "region-select"))[0]).toEqual([
+      "",
+      "Choose a state",
+    ]);
+  });
+
+  it("clears the region error when the country changes the region control", async () => {
+    const element = await mountSelects();
+    await vi.waitFor(() =>
+      expect($<HTMLSelectElement>(element, "region-select").value).toBe("TX"),
+    );
+    $<HTMLSelectElement>(element, "region-select").value = "";
+    submit(element);
+    expect($<HTMLElement>(element, "region-select-error").textContent).toBe(
+      L.regionRequired,
+    );
+    chooseCountry(element, "GB");
+    await vi.waitFor(() =>
+      expect($<HTMLElement>(element, "region-field").hidden).toBe(false),
+    );
+    expect($<HTMLElement>(element, "region-select-error").hidden).toBe(true);
+    expect($<HTMLElement>(element, "region-select-error").textContent).toBe("");
+    expect($(element, "region").hasAttribute("aria-invalid")).toBe(false);
+  });
+
+  it("leaves no country's or region's options behind on sign-out", async () => {
+    const element = await mountSelects();
+    await vi.waitFor(() =>
+      expect($<HTMLSelectElement>(element, "region-select").value).toBe("TX"),
+    );
+    wipeCookies();
+    document.dispatchEvent(new Event("foxy:signout"));
+    await vi.waitFor(() => expect(element.hidden).toBe(true));
+    expect(options($<HTMLSelectElement>(element, "country"))).toEqual([
+      ["", ""],
+    ]);
+    expect(options($<HTMLSelectElement>(element, "region-select"))).toEqual([
+      ["", ""],
+    ]);
+  });
+
+  it("does not announce a countries failure again once the list loads", async () => {
+    const working = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) =>
+      String(url).includes("/countries")
+        ? apiError(500, "Internal Server Error")
+        : working(url, init),
+    );
+    const element = await mountSignedIn("billing", SELECT_SLOT);
+    await vi.waitFor(() => expect(live(element)).toBe(L.countriesLoadFailed));
+    fetchMock.mockImplementation(working);
+    document.dispatchEvent(new Event("foxy:signin"));
+    await vi.waitFor(() =>
+      expect(options($<HTMLSelectElement>(element, "country"))).toContainEqual([
+        "CA",
+        "Canada",
+      ]),
+    );
+    await vi.waitFor(() => expect(live(element)).toBe(""));
+  });
 });
 
 describe("foxy-astro-default-address: saving right after a country change", () => {

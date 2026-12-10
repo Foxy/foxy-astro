@@ -135,15 +135,18 @@ export class FoxyDefaultAddress extends FoxyFormElement {
   #signedOut(): void {
     this.#key = null;
     this.#saved = { ...EMPTY };
+    this.#regionSelectShown = false;
     for (const [hook] of FIELDS) {
       const control = this.field<Control>(hook);
       if (!control) continue;
-      control.value = "";
+      // A select's options are the previous customer's: none stay behind.
+      if (control instanceof HTMLSelectElement) fillSelect(control, [], "");
+      else control.value = "";
       this.fieldError(control, "");
     }
     const regionSelect = this.field<HTMLSelectElement>("region-select");
     if (regionSelect) {
-      regionSelect.value = "";
+      fillSelect(regionSelect, [], "");
       this.fieldError(regionSelect, "");
     }
     const summary = this.field<HTMLElement>("summary");
@@ -182,6 +185,7 @@ export class FoxyDefaultAddress extends FoxyFormElement {
         });
       }
       this.#countries = countries;
+      this.#countriesFailed = false;
     } catch (error) {
       if (signal.aborted) throw error;
       if (error instanceof PortalError && error.code === "unauthorized") {
@@ -273,6 +277,11 @@ export class FoxyDefaultAddress extends FoxyFormElement {
       this.field<HTMLElement>("region");
     if (select) select.hidden = !showSelect;
     if (text) text.hidden = showSelect;
+    // An error belongs to the control that was showing when it was set.
+    const regionSelect = this.field<Control>("region-select");
+    if (regionSelect) this.fieldError(regionSelect, "");
+    const regionText = this.field<Control>("region");
+    if (regionText) this.fieldError(regionText, "");
   }
 
   /** A new country: its region list, and no region chosen. */
@@ -402,13 +411,19 @@ function entries(
   return values && !Array.isArray(values) ? Object.entries(values) : [];
 }
 
-/** Replaces `select`'s options with an empty one and `list`, and selects `value`. */
+/**
+ * Replaces `select`'s options with an empty one and `list`, and selects
+ * `value`. The empty option keeps the text the site gave it, such as
+ * "Choose a country".
+ */
 function fillSelect(
   select: HTMLSelectElement,
   list: [value: string, text: string][],
   value: string,
 ): void {
-  const options = [["", ""], ...list].map(([optionValue, text]) => {
+  const first = select.options[0];
+  const placeholder = first && first.value === "" ? first.textContent : "";
+  const options = [["", placeholder], ...list].map(([optionValue, text]) => {
     const option = document.createElement("option");
     option.value = optionValue;
     option.textContent = text;
