@@ -699,6 +699,82 @@ describe("foxy-astro-default-address: country and region selects", () => {
     );
     await vi.waitFor(() => expect(live(element)).toBe(""));
   });
+
+  it("does not let a region list in flight land after sign-out", async () => {
+    const element = await mountSelects();
+    await vi.waitFor(() =>
+      expect($<HTMLSelectElement>(element, "region-select").value).toBe("TX"),
+    );
+    const answer = fetchMock.getMockImplementation()!;
+    let release!: () => void;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (String(url).includes("/regions")) {
+        await new Promise<void>((resolve) => (release = resolve));
+      }
+      return answer(url, init);
+    });
+    chooseCountry(element, "CA");
+    wipeCookies();
+    document.dispatchEvent(new Event("foxy:signout"));
+    await vi.waitFor(() => expect(element.hidden).toBe(true));
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(options($<HTMLSelectElement>(element, "region-select"))).toEqual([
+      ["", ""],
+    ]);
+  });
+
+  it("keeps the region error when the same select is shown again, still empty", async () => {
+    countries.CA.regions_required = true;
+    const element = await mountSelects();
+    await vi.waitFor(() =>
+      expect($<HTMLSelectElement>(element, "region-select").value).toBe("TX"),
+    );
+    const answer = fetchMock.getMockImplementation()!;
+    let release!: () => void;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (String(url).includes("/regions")) {
+        await new Promise<void>((resolve) => (release = resolve));
+      }
+      return answer(url, init);
+    });
+    chooseCountry(element, "CA");
+    submit(element);
+    expect($<HTMLElement>(element, "region-select-error").textContent).toBe(
+      L.regionRequired,
+    );
+    release();
+    await vi.waitFor(() =>
+      expect(
+        options($<HTMLSelectElement>(element, "region-select")).length,
+      ).toBeGreaterThan(1),
+    );
+    expect($<HTMLSelectElement>(element, "region-select").value).toBe("");
+    expect($<HTMLElement>(element, "region-select-error").textContent).toBe(
+      L.regionRequired,
+    );
+    expect($<HTMLElement>(element, "region-select-error").hidden).toBe(false);
+  });
+
+  it("clears the text region's error when the select takes its place", async () => {
+    const element = await mountSelects();
+    await vi.waitFor(() =>
+      expect($<HTMLSelectElement>(element, "region-select").value).toBe("TX"),
+    );
+    chooseCountry(element, "GB");
+    await vi.waitFor(() =>
+      expect($<HTMLElement>(element, "region-field").hidden).toBe(false),
+    );
+    $(element, "region").value = "x".repeat(51);
+    submit(element);
+    // SELECT_SLOT has no region-error element; the error is on the input itself.
+    expect($(element, "region").getAttribute("aria-invalid")).toBe("true");
+    chooseCountry(element, "US");
+    await vi.waitFor(() =>
+      expect($<HTMLElement>(element, "region-select-field").hidden).toBe(false),
+    );
+    expect($(element, "region").hasAttribute("aria-invalid")).toBe(false);
+  });
 });
 
 describe("foxy-astro-default-address: saving right after a country change", () => {

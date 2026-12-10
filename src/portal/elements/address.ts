@@ -136,6 +136,9 @@ export class FoxyDefaultAddress extends FoxyFormElement {
     this.#key = null;
     this.#saved = { ...EMPTY };
     this.#regionSelectShown = false;
+    // A region list asked for with the connection signal (a country change)
+    // must not land after this: it would refill the cleared selects.
+    this.#regionRuns++;
     for (const [hook] of FIELDS) {
       const control = this.field<Control>(hook);
       if (!control) continue;
@@ -277,11 +280,13 @@ export class FoxyDefaultAddress extends FoxyFormElement {
       this.field<HTMLElement>("region");
     if (select) select.hidden = !showSelect;
     if (text) text.hidden = showSelect;
-    // An error belongs to the control that was showing when it was set.
-    const regionSelect = this.field<Control>("region-select");
-    if (regionSelect) this.fieldError(regionSelect, "");
-    const regionText = this.field<Control>("region");
-    if (regionText) this.fieldError(regionText, "");
+    // An error belongs to the control that was showing when it was set, so
+    // hiding a control clears its error. The control now showing keeps its:
+    // it may still be invalid (an empty required select, newly filled).
+    const hiddenControl = this.field<Control>(
+      showSelect ? "region" : "region-select",
+    );
+    if (hiddenControl) this.fieldError(hiddenControl, "");
   }
 
   /** A new country: its region list, and no region chosen. */
