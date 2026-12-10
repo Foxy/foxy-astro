@@ -184,6 +184,7 @@ describe("styles.css", () => {
       "foxy-astro-show",
       "foxy-astro-sign-up",
       "foxy-astro-profile",
+      "foxy-astro-default-address",
       "foxy-astro-orders",
       "foxy-astro-subscriptions",
       "foxy-astro-payment-method",
@@ -241,6 +242,7 @@ describe("styles.css", () => {
       selector.includes("[hidden]") || selector.includes("[data-foxy-cloak]");
     const HEADLESS = [
       "foxy-astro-profile",
+      "foxy-astro-default-address",
       "foxy-astro-orders",
       "foxy-astro-subscriptions",
     ];

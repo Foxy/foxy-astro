@@ -4,6 +4,7 @@ import type { ComponentProps } from "astro/types";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { exampleSlot } from "../../test/example-slot";
 import CustomerProfile from "./components/CustomerProfile.astro";
+import DefaultAddress from "./components/DefaultAddress.astro";
 import OrderHistory from "./components/OrderHistory.astro";
 import PaymentMethod from "./components/PaymentMethod.astro";
 import Show from "./components/Show.astro";
@@ -34,6 +35,13 @@ const COMPONENTS: [
     "foxy-astro-profile",
     {},
     exampleSlot("CustomerProfile"),
+  ],
+  [
+    "DefaultAddress",
+    DefaultAddress,
+    "foxy-astro-default-address",
+    { type: "billing" },
+    exampleSlot("DefaultAddress"),
   ],
   [
     "OrderHistory",
