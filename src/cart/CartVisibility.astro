@@ -1,0 +1,38 @@
+---
+// A Mini-cart conditional: an element Foxy shows or hides, hidden until Foxy runs.
+import type { HTMLAttributes } from "astro/types";
+
+/** Any attributes of the element, plus the element to render and Foxy's hook. */
+type Props = HTMLAttributes<"div"> & {
+  /** The element to render. */
+  as?: "div" | "span";
+  /**
+   * The `data-fc-id` that tells Foxy when to show the element. Set after the passed attributes,
+   * so it wins over a passed `data-fc-id`.
+   */
+  hook: "minicart" | "minicart-empty";
+};
+
+const { as: Tag = "div", hook, style, ...attributes } = Astro.props;
+
+// Foxy shows the element by clearing its inline `display`, so `display:none` goes last to win over
+// a passed one until then.
+const hidden =
+  typeof style === "object" && style !== null
+    ? {
+        ...Object.fromEntries(
+          Object.entries(style).filter(([name]) => name !== "display"),
+        ),
+        display: "none",
+      }
+    : [
+        String(style ?? "")
+          .trim()
+          .replace(/;$/, ""),
+        "display:none",
+      ]
+        .filter(Boolean)
+        .join(";");
+---
+
+<Tag {...attributes} data-fc-id={hook} style={hidden}><slot /></Tag>

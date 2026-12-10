@@ -229,6 +229,40 @@ With `productVerification` on:
 - Every product needs a `code` prop, each product in `childProducts` included, because each product is signed with its code.
 - A page with a form or link fails if `FOXY_STORE_SECRET` isn't set: when you build, for prerendered pages, and when it's requested, for pages rendered on demand.
 
+## Mini-cart
+
+A summary of the customer's cart, which Foxy fills in on page load and updates after each add and each change in the sidecart. Copy this arrangement and adapt it:
+
+```astro
+---
+import {
+  CartEmpty,
+  CartItemLabel,
+  CartLink,
+  CartNotEmpty,
+  CartQuantity,
+  CartTotal,
+} from "@foxy.io/astro/cart";
+---
+
+<div aria-live="polite" aria-atomic="true">
+  <CartNotEmpty>
+    <CartLink>
+      <CartQuantity /> <CartItemLabel singular="item" plural="items" />: $
+      <CartTotal />
+    </CartLink>
+  </CartNotEmpty>
+  <CartEmpty>Your cart is empty</CartEmpty>
+</div>
+```
+
+- `<CartNotEmpty>` and `<CartEmpty>` start hidden until Foxy shows the right one, so the empty state never flashes. Set `display` with a class, not `style`, which Foxy clears. `as="span"` renders a `span` instead of a `div`.
+- `<CartQuantity>` and `<CartTotal>` show their content, such as `0`, until Foxy fills them in.
+- `<CartTotal>` is the order total after discounts, written `10` or `10.50` with no currency symbol: add your own, such as `€<CartTotal />`.
+- `<CartItemLabel>` shows `singular` for exactly 1 item and `plural` otherwise, including 0. It takes no other attributes.
+- `<CartLink>` links to the hosted cart's cart view.
+- All other parts pass attributes, such as `class`, to their element.
+
 ## Customer portal
 
 The portal components let a visitor sign in, sign up, manage their profile, see orders and subscriptions, and update a saved card, on pages of your own Astro site.

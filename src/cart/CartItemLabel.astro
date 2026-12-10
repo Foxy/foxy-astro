@@ -1,0 +1,16 @@
+---
+/**
+ * The wording for one item and for any other count. No other attributes: they would land on both
+ * spans, duplicating an `id`, so style the label through a parent.
+ */
+interface Props {
+  /** Shown when the cart has exactly one item, such as "item". */
+  singular: string;
+  /** Shown for any other count, such as "items". */
+  plural: string;
+}
+
+const { singular, plural } = Astro.props;
+---
+
+<span data-fc-id="minicart-singular" style="display:none">{singular}</span><span data-fc-id="minicart-plural">{plural}</span>

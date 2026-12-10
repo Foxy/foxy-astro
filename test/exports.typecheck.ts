@@ -1,6 +1,15 @@
 // Type-level checks, verified by `npm run check`: each `@ts-expect-error` must have an error under it.
 import foxy, { type FoxyMembersOptions } from "@foxy.io/astro";
-import { AddToCartForm, AddToCartLink } from "@foxy.io/astro/cart";
+import {
+  AddToCartForm,
+  AddToCartLink,
+  CartEmpty,
+  CartItemLabel,
+  CartLink,
+  CartNotEmpty,
+  CartQuantity,
+  CartTotal,
+} from "@foxy.io/astro/cart";
 import type { ComponentProps } from "astro/types";
 import config from "virtual:@foxy.io/astro/config";
 
@@ -197,6 +206,74 @@ type FormProps = ComponentProps<typeof AddToCartForm>;
   // @ts-expect-error a child product has no child products of its own.
   childProducts: [{ name: "Lid", price: 2, childProducts: [] }],
 }) satisfies LinkProps;
+
+type NotEmptyProps = ComponentProps<typeof CartNotEmpty>;
+type EmptyProps = ComponentProps<typeof CartEmpty>;
+
+({}) satisfies NotEmptyProps;
+({}) satisfies EmptyProps;
+({ as: "div" }) satisfies NotEmptyProps;
+({ as: "span" }) satisfies EmptyProps;
+({
+  class: "summary",
+  "class:list": ["a", { b: true }],
+  id: "cart",
+  "data-test": "x",
+  "aria-label": "Cart",
+  style: { color: "red" },
+}) satisfies NotEmptyProps;
+({ class: "empty", style: "color:red" }) satisfies EmptyProps;
+
+// @ts-expect-error `as` is `div` or `span`.
+({ as: "p" }) satisfies NotEmptyProps;
+
+// @ts-expect-error `as` is `div` or `span`.
+({ as: "button" }) satisfies EmptyProps;
+
+type QuantityProps = ComponentProps<typeof CartQuantity>;
+type TotalProps = ComponentProps<typeof CartTotal>;
+
+({}) satisfies QuantityProps;
+({
+  class: "count",
+  id: "n",
+  "data-test": "x",
+  "aria-hidden": "true",
+}) satisfies QuantityProps;
+({ class: "total", "class:list": ["a"] }) satisfies TotalProps;
+
+// @ts-expect-error the currency symbol goes in the surrounding markup.
+({ currency: "EUR" }) satisfies TotalProps;
+
+type ItemLabelProps = ComponentProps<typeof CartItemLabel>;
+
+({ singular: "item", plural: "items" }) satisfies ItemLabelProps;
+
+// @ts-expect-error `plural` is required.
+({ singular: "item" }) satisfies ItemLabelProps;
+
+// @ts-expect-error `singular` is required.
+({ plural: "items" }) satisfies ItemLabelProps;
+
+({
+  singular: "item",
+  plural: "items",
+  // @ts-expect-error the label takes no other attributes.
+  class: "label",
+}) satisfies ItemLabelProps;
+
+type CartLinkProps = ComponentProps<typeof CartLink>;
+
+({}) satisfies CartLinkProps;
+({
+  class: "cart",
+  id: "c",
+  target: "_top",
+  "aria-label": "Cart",
+}) satisfies CartLinkProps;
+
+// @ts-expect-error the component sets `href`.
+({ href: "/cart" }) satisfies CartLinkProps;
 
 // The `members` option takes the middleware's options, except `base` and `fetch`.
 foxy({
