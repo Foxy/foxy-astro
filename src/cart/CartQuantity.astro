@@ -1,0 +1,12 @@
+---
+import type { HTMLAttributes } from "astro/types";
+
+/** Any attributes of the `<span>`. Its content is a placeholder until Foxy replaces it. */
+type Props = HTMLAttributes<"span">;
+
+// Set in the same object as the passed attributes, so the hook replaces a passed `data-fc-id`:
+// Astro would render both if it were a separate attribute.
+const attributes = { ...Astro.props, "data-fc-id": "minicart-quantity" };
+---
+
+<span {...attributes}><slot /></span>

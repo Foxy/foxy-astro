@@ -67,6 +67,40 @@ export interface ProductProps {
   customOptions?: CustomOptions;
 }
 
+/**
+ * A further product added with the main product, given in its `childProducts` prop: the same props
+ * as the main product, plus `isChild`.
+ */
+export interface ChildProductProps extends ProductProps {
+  /**
+   * Whether the product is a child product of the main product, which Foxy removes from the cart
+   * with it: `true` (the default) sets its `parent_code` to the main product's code, which the main
+   * product then needs. `false` adds it on its own.
+   */
+  isChild?: boolean;
+}
+
+/** Whether a product in `childProducts` is a child product of the main product. */
+export function isChildProduct({
+  isChild,
+}: Pick<ChildProductProps, "isChild">): boolean {
+  return isChild !== false;
+}
+
+/** Why a child product needs its parent's code, for build error hints. */
+export const PARENT_CODE_REASON =
+  "A child product's `parent_code` is its parent's code";
+
+/** The main product's further products, added with it. */
+export interface ChildProductsProps {
+  /**
+   * Further products, added with this one in array order: child products of this one unless they
+   * have `isChild: false`. Each takes the same props as this one, except session variables and the
+   * cart props, which apply to the whole cart.
+   */
+  childProducts?: readonly ChildProductProps[];
+}
+
 /** Fixed custom options for one product, keyed by the field name Foxy stores them under. */
 export type CustomOptions = Readonly<
   Record<string, string | number | null | undefined>
@@ -217,8 +251,11 @@ const CART_PROPS = new Set<string>([
   "sessionVariables",
 ]);
 
-/** A parameter to send to the hosted cart: a Foxy parameter name and its value. */
-export type Param = readonly [name: string, value: string];
+/**
+ * A parameter to send to the hosted cart: a Foxy parameter name and its value, and its product
+ * verification signature once signed.
+ */
+export type Param = readonly [name: string, value: string, signature?: string];
 
 /**
  * Splits a component's props into the product's props, the cart's props and the attributes for
@@ -226,22 +263,31 @@ export type Param = readonly [name: string, value: string];
  * first of two same-named attributes, so a passed-through one would win.
  */
 export function splitProps<
-  T extends ProductProps & CartProps,
+  T extends ProductProps & ChildProductsProps & CartProps,
   Owned extends string = never,
 >(
   props: T,
   owned: readonly Owned[] = [],
 ): {
   product: ProductProps;
+  childProducts: readonly ChildProductProps[];
   cart: CartProps;
-  attributes: Omit<T, keyof ProductProps | keyof CartProps | Owned>;
+  attributes: Omit<
+    T,
+    keyof ProductProps | keyof ChildProductsProps | keyof CartProps | Owned
+  >;
 } {
   const product: Record<string, unknown> = {};
   const cart: Record<string, unknown> = {};
   const attributes: Record<string, unknown> = {};
+  let childProducts: readonly ChildProductProps[] = [];
   for (const [key, value] of Object.entries(props)) {
     // Checked at runtime: props in `.astro` files are only type-checked by `astro check`.
     if ((owned as readonly string[]).includes(key)) continue;
+    if (key === "childProducts") {
+      childProducts = (value as readonly ChildProductProps[] | null) ?? [];
+      continue;
+    }
     const target = PRODUCT_PROPS.has(key)
       ? product
       : CART_PROPS.has(key)
@@ -251,10 +297,11 @@ export function splitProps<
   }
   return {
     product: product as unknown as ProductProps,
+    childProducts,
     cart: cart as CartProps,
     attributes: attributes as Omit<
       T,
-      keyof ProductProps | keyof CartProps | Owned
+      keyof ProductProps | keyof ChildProductsProps | keyof CartProps | Owned
     >,
   };
 }
@@ -265,21 +312,33 @@ export interface ProductContext {
   component: string;
   /** The page's path, such as `/shop/mug/`. */
   page: string;
+  /** For a product in the main product's `childProducts`, its index there. */
+  childIndex?: number;
 }
 
 /**
  * Turns a product's props into the parameters Foxy expects, in a fixed order. Props left out (or
- * `undefined` or `null`) produce no parameter. Throws a build error when `name` is missing, or
- * `price` is missing and not `priceInSlot`.
+ * `undefined` or `null`) produce no parameter. Throws a build error when `name` is missing, `price`
+ * is missing and not `priceInSlot`, or `code` is missing and not `codeInSlot` with
+ * `productVerification` on.
  */
 export function productParams(
   product: ProductProps,
   context: ProductContext,
   {
     priceInSlot = false,
+    codeInSlot = false,
+    productVerification = false,
+    parentCode,
   }: {
     /** Whether a form field sets the price, so that the `price` prop may be left out. */
     priceInSlot?: boolean;
+    /** Whether a form field sets the code with a fixed value, so that the `code` prop may be left out. */
+    codeInSlot?: boolean;
+    /** Whether products are signed, which needs their code. */
+    productVerification?: boolean;
+    /** The main product's code, for a child product: sent as `parent_code`, after `code`. */
+    parentCode?: string;
   } = {},
 ): Param[] {
   // Checked at runtime: props in `.astro` files are only type-checked by `astro check`.
@@ -287,11 +346,18 @@ export function productParams(
   if (isBlank(product.price) && !priceInSlot) {
     throw missingError(product, "price", context);
   }
+  if (isBlank(product.code) && !codeInSlot && productVerification) {
+    throw missingError(product, "code", context);
+  }
   const params: Param[] = [];
   for (const [prop, parameter] of Object.entries(PRODUCT_PARAMETERS)) {
     const value = product[prop as keyof ProductProps];
-    if (value === undefined || value === null) continue;
-    params.push([parameter, String(value)]);
+    if (value !== undefined && value !== null) {
+      params.push([parameter, String(value)]);
+    }
+    if (parameter === "code" && parentCode !== undefined) {
+      params.push(["parent_code", parentCode]);
+    }
   }
   if (product.ga != null) {
     params.push(
@@ -307,6 +373,253 @@ export function productParams(
   }
   params.push(...customOptionParams(product, context));
   return params;
+}
+
+/**
+ * One product of a form or link, numbered: its props, its prefix and codes, and its parameters, each
+ * name starting with its prefix.
+ */
+export interface NumberedProduct {
+  product: ProductProps;
+  /** The product's multi-product prefix, such as `2:`: empty for the main product. */
+  prefix: string;
+  /** The product's code, if it has one: for the main product, its `code` prop or else `slotCode`. */
+  code: string | undefined;
+  /** For a child product, the main product's code, sent as its `parent_code`. */
+  parentCode: string | undefined;
+  /** For a product in `childProducts`, its index there. */
+  childIndex?: number;
+  params: Param[];
+}
+
+/**
+ * Turns the main product's props and each of its child products' props into parameters (see
+ * {@link productParams}), numbered with Foxy's multi-product prefixes: the main product unprefixed,
+ * then `2:`, `3:` and so on in array order. A child product (one without `isChild: false`) gets
+ * `parent_code`, the main product's code, which is its `code` prop or else `slotCode`. Throws a build
+ * error for each product's own errors, for a prop of a product in `childProducts` that isn't a
+ * product prop, for a child product when the main product has no code, for a custom option numbered
+ * for no product, or that applies to the whole cart and is numbered for a product, and for a field
+ * that two products set.
+ */
+export function numberedProducts(
+  product: ProductProps,
+  childProducts: readonly ChildProductProps[],
+  context: ProductContext,
+  {
+    priceInSlot = () => false,
+    slotCode,
+    productVerification = false,
+  }: {
+    /**
+     * Whether a form field sets the price of the product with the given prefix (empty for the main
+     * product), so that its `price` prop may be left out.
+     */
+    priceInSlot?: (prefix: string) => boolean;
+    /** The main product's code, set by a form field with a fixed value, if it has no `code` prop. */
+    slotCode?: string;
+    /** Whether products are signed, which needs their code. */
+    productVerification?: boolean;
+  } = {},
+): NumberedProduct[] {
+  const mainCode = isBlank(product.code) ? slotCode : String(product.code);
+  const products: NumberedProduct[] = [
+    {
+      product,
+      prefix: "",
+      code: mainCode,
+      parentCode: undefined,
+      params: productParams(product, context, {
+        priceInSlot: priceInSlot(""),
+        codeInSlot: slotCode !== undefined,
+        productVerification,
+      }),
+    },
+  ];
+  // Checked at runtime: props in `.astro` files are only type-checked by `astro check`.
+  for (const [index, { isChild, ...child }] of childProducts.entries()) {
+    const parentCode = isChildProduct({ isChild }) ? mainCode : undefined;
+    const childContext = { ...context, childIndex: index };
+    for (const key of Object.keys(child)) {
+      if (PRODUCT_PROPS.has(key)) continue;
+      throw productError(
+        child,
+        childContext,
+        `in \`childProducts\` has the prop "${key}", which it can't take.`,
+        CART_PROPS.has(key) || key === "childProducts"
+          ? `Give \`${key}\` to the main product: it applies to the whole cart.`
+          : "Products in `childProducts` take the main product's product props, and `isChild`.",
+      );
+    }
+    if (isChildProduct({ isChild }) && parentCode === undefined) {
+      throw productError(
+        product,
+        context,
+        "has no `code`, which its child products need.",
+        `${PARENT_CODE_REASON}. Give the product a code, such as code="MUG-1", or give each product in \`childProducts\` that you add on its own \`isChild: false\`.`,
+      );
+    }
+    const prefix = childPrefix(index);
+    products.push({
+      product: child,
+      prefix,
+      code: isBlank(child.code) ? undefined : String(child.code),
+      parentCode,
+      childIndex: index,
+      params: productParams(child, childContext, {
+        priceInSlot: priceInSlot(prefix),
+        productVerification,
+        parentCode,
+      }).map(([name, value]) => [`${prefix}${name}`, value]),
+    });
+  }
+  const childPrefixes = new Set(
+    products.flatMap(({ prefix }) => (prefix === "" ? [] : [prefix])),
+  );
+  for (const owner of products) {
+    for (const key of Object.keys(owner.product.customOptions ?? {})) {
+      checkCustomOptionNumber(key, owner, childPrefixes, context);
+    }
+  }
+  // A custom option named with a prefix, such as `2:color`, can clash with another product's field.
+  const owners = new Map<string, ProductProps>();
+  for (const { product: owner, params } of products) {
+    for (const [name] of params) {
+      const other = owners.get(name);
+      if (other !== undefined) {
+        throw productError(
+          owner,
+          context,
+          `has the field "${name}", which ${describeProduct(other)} also sets.`,
+          'Fields are numbered for you: name custom options without a prefix such as "2:".',
+        );
+      }
+      owners.set(name, owner);
+    }
+  }
+  return products;
+}
+
+/**
+ * Throws a build error for a custom option of `owner` that applies to the whole cart, numbered for
+ * a product: any on a product in `childProducts`, or one numbered by hand on the main product, such
+ * as `2:customer_email`. Also for a custom option of the main product numbered for a product that
+ * isn't one of its child products (whose prefixes are `childPrefixes`), such as `2:color` with no
+ * child products.
+ */
+function checkCustomOptionNumber(
+  key: string,
+  { product, prefix, childIndex }: NumberedProduct,
+  childPrefixes: ReadonlySet<string>,
+  context: ProductContext,
+): void {
+  const where = { ...context, childIndex };
+  if (prefix !== "") {
+    if (!isCartField(key)) return;
+    throw productError(
+      product,
+      where,
+      `has a custom option named "${key}", which applies to the whole cart.`,
+      `Give it to the main product: Foxy only applies "${key}" to the cart when it isn't numbered for a product.`,
+    );
+  }
+  const written = PRODUCT_PREFIX.exec(key)?.[0];
+  if (written === undefined) return;
+  if (!childPrefixes.has(written)) {
+    throw productError(
+      product,
+      where,
+      `has a custom option named "${key}", numbered for no product.`,
+      "Products are numbered for you: give the custom option to the product in `childProducts` it's for, without the prefix.",
+    );
+  }
+  const bare = key.slice(written.length);
+  if (isCartField(bare)) {
+    throw productError(
+      product,
+      where,
+      `has a custom option named "${key}", but "${bare}" applies to the whole cart.`,
+      `Remove the "${written}" prefix: Foxy only applies "${bare}" to the cart when it isn't numbered for a product.`,
+    );
+  }
+}
+
+/**
+ * Checkout prefill fields: the names in Foxy's product verification documentation and in its SDK's
+ * signer. They fill in the checkout, and apply to the whole cart.
+ */
+export const CHECKOUT_PREFILL_NAMES = [
+  "customer_email",
+  "customer_first_name",
+  "customer_last_name",
+  "customer_address1",
+  "customer_address2",
+  "customer_city",
+  "customer_state",
+  "customer_postal_code",
+  "customer_country",
+  "customer_phone",
+  "customer_company",
+  "billing_first_name",
+  "billing_last_name",
+  "billing_address1",
+  "billing_address2",
+  "billing_city",
+  "billing_state",
+  "billing_region",
+  "billing_postal_code",
+  "billing_country",
+  "billing_phone",
+  "billing_company",
+  "shipping_first_name",
+  "shipping_last_name",
+  "shipping_address1",
+  "shipping_address2",
+  "shipping_city",
+  "shipping_state",
+  "shipping_region",
+  "shipping_postal_code",
+  "shipping_country",
+  "shipping_phone",
+  "shipping_company",
+];
+
+/**
+ * Fields that apply to the whole cart rather than one product, besides session variables: Foxy's
+ * cart options, the UTM tags, the analytics fields and the checkout prefill fields.
+ */
+const CART_FIELD_NAMES = new Set<string>([
+  ...Object.values(CART_PARAMETERS),
+  ...UTM_KEYS,
+  "fcsid",
+  "output",
+  "sub_token",
+  "callback",
+  "_",
+  "locale",
+  "fc_auth_token",
+  "_ga",
+  ...CHECKOUT_PREFILL_NAMES,
+]);
+
+/**
+ * Whether the field `name`, without a multi-product prefix, applies to the whole cart, such as
+ * `coupon`, `customer_email` or a session variable. Foxy applies it to the cart only when it isn't
+ * numbered for a product.
+ */
+export function isCartField(name: string): boolean {
+  return (
+    CART_FIELD_NAMES.has(name) ||
+    name.toLowerCase().startsWith(SESSION_VARIABLE_PREFIX)
+  );
+}
+
+/** A multi-product prefix at the start of a field name, such as `2:`. */
+export const PRODUCT_PREFIX = /^\d{1,3}:/;
+
+/** The multi-product prefix of the product at `index` in `childProducts`: `2:` for the first. */
+export function childPrefix(index: number): string {
+  return `${index + 2}:`;
 }
 
 /** Foxy's built-in product and cart parameters that no prop sets. */
@@ -340,6 +653,16 @@ const BUILT_IN_PARAMETERS = new Map<string, string | undefined>([
   ...UTM_KEYS.map((key) => [key, `utm={{ ${key}: … }}`] as const),
   ...PARAMETERS_WITHOUT_PROPS.map((name) => [name, undefined] as const),
 ]);
+
+/** Whether `name` is one of Foxy's built-in product or cart parameters, rather than a custom option. */
+export function isBuiltInParameter(name: string): boolean {
+  return BUILT_IN_PARAMETERS.has(name);
+}
+
+/** The prop that sets the built-in parameter `name`, if one does. */
+export function builtInProp(name: string): string | undefined {
+  return BUILT_IN_PARAMETERS.get(name);
+}
 
 /** The prefix Foxy gives session variables. */
 const SESSION_VARIABLE_PREFIX = "h:";
@@ -520,7 +843,7 @@ export function cartParams(
   return params;
 }
 
-function isBlank(value: unknown): boolean {
+export function isBlank(value: unknown): boolean {
   return (
     value === undefined ||
     value === null ||
@@ -531,6 +854,7 @@ function isBlank(value: unknown): boolean {
 const MISSING_HINTS = {
   name: 'Give the product a name, such as name="Mug".',
   price: 'Give the product a price, such as price={10} or price="10CAD".',
+  code: 'Product verification signs each product with its code. Give the product a code, such as code="MUG-1".',
 };
 
 function missingError(
@@ -569,29 +893,45 @@ function objectKey(key: string): string {
 /** A build error about one product, naming the component, the page and the product. */
 export function productError(
   product: ProductProps,
-  { component, page }: ProductContext,
+  { component, page, childIndex }: ProductContext,
   problem: string,
   hint: string,
 ): AstroError {
   return new AstroError(
-    `@foxy.io/astro: ${component} on page ${page}: ${describeProduct(product)} ${problem}`,
+    `@foxy.io/astro: ${component} on page ${page}: ${describeProduct(product, childIndex)} ${problem}`,
     hint,
   );
 }
 
-/** Names a product in build errors by its name or code, whichever it has. */
-function describeProduct(product: ProductProps): string {
+/**
+ * Names a product in build errors by its name or code, whichever it has, or else by its index in
+ * `childProducts`.
+ */
+function describeProduct(product: ProductProps, childIndex?: number): string {
   if (!isBlank(product.name)) return `product "${product.name}"`;
   if (!isBlank(product.code)) return `product with code "${product.code}"`;
+  if (childIndex !== undefined) {
+    return `the product at childProducts[${childIndex}], with no name or code,`;
+  }
   return "a product with no name or code";
 }
 
-/** Builds a hosted cart URL that adds the given parameters. */
+/** Leaves out parameters whose value is empty, which Foxy drops. Session variables are kept. */
+export function omitEmptyParams(params: readonly Param[]): Param[] {
+  return params.filter(
+    ([name, value]) => value !== "" || name.startsWith(SESSION_VARIABLE_PREFIX),
+  );
+}
+
+/**
+ * Builds a hosted cart URL that adds the given parameters. A signed parameter's signature follows
+ * its name after `||`.
+ */
 export function cartUrl(hostedCartUrl: string, params: Param[]): string {
   const query = params
     .map(
-      ([name, value]) =>
-        `${encodeURIComponent(name)}=${encodeURIComponent(value)}`,
+      ([name, value, signature]) =>
+        `${encodeURIComponent(name)}${signature ? `||${signature}` : ""}=${encodeURIComponent(value)}`,
     )
     .join("&");
   return `${hostedCartUrl}?${query}`;

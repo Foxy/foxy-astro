@@ -1,5 +1,6 @@
 import type { AstroIntegration } from "astro";
-import { resolveConfig } from "./config.ts";
+import { envField } from "astro/config";
+import { resolveConfig, SECRET_VARIABLE } from "./config.ts";
 import { loaderBootstrap } from "./loader.ts";
 import {
   setUpMembers,
@@ -13,6 +14,12 @@ export interface FoxyOptions {
    * a custom domain (`cart.example.com`).
    */
   store: string;
+  /**
+   * Whether to sign add-to-cart forms and links with Foxy's product verification, which must also
+   * be turned on in the store. The store's secret is read from the `FOXY_STORE_SECRET` environment
+   * variable, never from options. Default `false`.
+   */
+  productVerification?: boolean;
   /**
    * Protects pages on the server. Takes the options of `foxyMembers` from
    * `@foxy.io/astro/server`, except `base` (Astro's `base` setting is used) and
@@ -39,7 +46,7 @@ export default function foxy(options: FoxyOptions): AstroIntegration {
         addMiddleware,
       }) => {
         // `options` can be missing in an untyped config, e.g. `foxy()` as written by `astro add`.
-        const config = resolveConfig(options?.store);
+        const config = resolveConfig(options ?? {});
         // Validated here so a bad option fails the start-up, not the first request.
         members = setUpMembers(options?.members, astroConfig.base, command);
         if (members) {
@@ -47,6 +54,16 @@ export default function foxy(options: FoxyOptions): AstroIntegration {
         }
         injectScript("head-inline", loaderBootstrap(config.loaderUrl));
         updateConfig({
+          // A server-only secret: Astro fails the build if client code imports it.
+          env: {
+            schema: {
+              [SECRET_VARIABLE]: envField.string({
+                context: "server",
+                access: "secret",
+                optional: true,
+              }),
+            },
+          },
           vite: {
             plugins: [
               {
