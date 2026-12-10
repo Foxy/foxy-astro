@@ -1,0 +1,51 @@
+---
+import { AstroError } from "astro/errors";
+import config from "virtual:@foxy.io/astro/config";
+import { baseFor } from "../client/client";
+import { checkSlot, reportSlotError } from "../headless";
+
+/** The store is the `store` option of the integration, so there is no prop for it. */
+interface Props {
+  /** Which of the customer's default addresses the form edits. */
+  type: "billing" | "shipping";
+  storage?: "cookie" | "local";
+  labels?: Record<string, string>;
+  class?: string;
+}
+
+const { type, storage, labels, class: className } = Astro.props;
+
+if (type !== "billing" && type !== "shipping") {
+  throw new AstroError(
+    `@foxy.io/astro: <DefaultAddress> on page ${Astro.url.pathname}: type is ${JSON.stringify(type)}; it must be "billing" or "shipping".`,
+    'Use <DefaultAddress type="billing"> or <DefaultAddress type="shipping">.',
+  );
+}
+
+const slot = Astro.slots.has("default")
+  ? await Astro.slots.render("default")
+  : "";
+reportSlotError(
+  checkSlot(slot, {
+    component: "DefaultAddress",
+    page: Astro.url.pathname,
+  }),
+  import.meta.env.DEV || Astro.isPrerendered,
+);
+---
+
+<foxy-astro-default-address
+  class={className}
+  address-type={type}
+  base={baseFor(config.storeDomain)}
+  storage={storage}
+  labels={labels ? JSON.stringify(labels) : undefined}
+  data-foxy-cloak
+  hidden
+>
+  <Fragment set:html={slot} />
+</foxy-astro-default-address>
+
+<script>
+  import "../elements/address";
+</script>

@@ -124,10 +124,11 @@ Components:
 - `Show`: shows or hides content by sign-in state, subscription or customer attribute.
 - `PaymentMethod`: shows the saved card, and updates or removes it.
 - `CustomerProfile`: your markup. Shows and edits the customer's details.
+- `DefaultAddress`: your markup. Shows and edits the customer's default billing or shipping address.
 - `OrderHistory`: your markup. Lists the customer's orders.
 - `SubscriptionList`: your markup. Lists the customer's subscriptions and handles changes.
 
-The three components marked "your markup" are headless: they render only what you put inside them.
+The four components marked "your markup" are headless: they render only what you put inside them.
 
 Setup requirements, every prop and hook, examples, styling, events and the browser client are in the [customer portal guide](docs/portal.md). For the headless components, see [Headless components](docs/portal.md#headless-components).
 

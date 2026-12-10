@@ -45,6 +45,61 @@ export const onRequest = foxyMembers({
 
 Use one or the other. If you set `members` on the integration and also register `foxyMembers`, the middleware runs twice.
 
+## An adapter in production
+
+The middleware runs on the server, per request: it reads the visitor's cookie and can redirect before a page renders. `astro dev` runs it with no extra setup, because the dev server is a server. A deployed site needs one too. That is Astro's adapter: the piece that runs your on-demand pages on your host instead of only writing static files at build time.
+
+Without an adapter there is nothing to run the middleware in production. Pages are prerendered at build time, before any visitor arrives, so no per-visitor check can happen. Adding an adapter is not enough on its own either: with an adapter, a page is still prerendered unless you render it on demand (below).
+
+Pick the adapter for where you deploy. Astro ships official ones for Node.js, Cloudflare, Vercel and Netlify, and others exist for other hosts. The middleware uses only web-standard APIs (`fetch`, `crypto.subtle`, `Request` and `Response`), so it is not tied to one of them; what differs is the host's setup, not the middleware. `npx astro add <name>` installs the adapter and edits `astro.config.mjs` for you (`node`, `cloudflare`, `vercel`, `netlify`). By hand, it is the package plus one line in the config, next to the `foxy` integration above:
+
+Node.js (a standalone server you run yourself, `node dist/server/entry.mjs`):
+
+```js
+// astro.config.mjs
+import node from "@astrojs/node";
+
+export default defineConfig({
+  adapter: node({ mode: "standalone" }),
+});
+```
+
+Cloudflare (Workers):
+
+```js
+// astro.config.mjs
+import cloudflare from "@astrojs/cloudflare";
+
+export default defineConfig({
+  adapter: cloudflare(),
+});
+```
+
+Vercel:
+
+```js
+// astro.config.mjs
+import vercel from "@astrojs/vercel";
+
+export default defineConfig({
+  adapter: vercel(),
+});
+```
+
+Then render the protected pages on demand, one of two ways:
+
+- `output: "server"`: every page renders on demand. Prerender individual pages that never change with `export const prerender = true`.
+- Default static output: add `export const prerender = false;` at the top of each protected page — and of any endpoint or page that calls `requireCustomer` or `getCustomer`. The rest of the site stays prerendered.
+
+```astro
+---
+// src/pages/members/index.astro
+export const prerender = false;
+---
+```
+
+On Vercel, leave ISR caching off for protected routes, or exclude their paths from it. With ISR on, middleware bundled into the function runs only when the cached page is regenerated, not on every request.
+
 Options:
 
 - `signInUrl`: where signed-out visitors go, with `?redirect=<path>`. This page is never gated.
@@ -64,7 +119,7 @@ Details:
 
 - The middleware reads the session from the `fx.customer` cookie, so the portal components on your site must use the default `storage="cookie"`. With `storage="local"` the middleware never sees the session.
 - `deniedUrl` should not be a page whose SignInForm sends signed-in visitors on to a protected path: a customer who fails the rule would be sent back and forth. Point it at a page that explains the requirement, such as an upgrade page.
-- It needs on-demand rendering (an adapter). With Astro's default static output, each protected page needs `export const prerender = false`; with `output: "server"` pages are on-demand already. Prerendered pages are not protected: a rule that matches one redirects everyone to sign-in. With the integration's `members` option, the build ends with one warning that lists each prerendered page a rule covers, as served (with your `base`). The sign-in and denied pages are never listed, including when you give them as absolute URLs. The build still succeeds, so fix the pages or set `output: "server"`. The integration's middleware does not also log a line per page during the build. The middleware does log a warning when it handles such a page in `astro dev`, and with `foxyMembers` in `src/middleware.ts`, where there is no build summary.
+- It needs on-demand rendering, which takes an adapter in production: see [An adapter in production](#an-adapter-in-production). With Astro's default static output, each protected page also needs `export const prerender = false`; with `output: "server"` pages are on-demand already. Prerendered pages are not protected: a rule that matches one redirects everyone to sign-in. With the integration's `members` option, the build ends with one warning that lists each prerendered page a rule covers, as served (with your `base`). The sign-in and denied pages are never listed, including when you give them as absolute URLs. The build still succeeds, so fix the pages or set `output: "server"`. The integration's middleware does not also log a line per page during the build. The middleware does log a warning when it handles such a page in `astro dev`, and with `foxyMembers` in `src/middleware.ts`, where there is no build summary.
 - A rule covers the paths it lists. Static assets are not checked. Endpoints, actions and server islands have their own paths, so a page's rule does not cover them: add rules for their paths or check the customer inside them.
 - Paths are case-sensitive. A rule matches with or without the site's `base`.
 - Subscription rules read up to 300 subscriptions and trust the subscription's active flag. Attribute rules read the first 300 attributes.

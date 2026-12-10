@@ -305,6 +305,7 @@
   foxy-astro-sign-in[data-foxy-cloak],
   foxy-astro-sign-up[data-foxy-cloak],
   foxy-astro-profile[data-foxy-cloak],
+  foxy-astro-default-address[data-foxy-cloak],
   foxy-astro-orders[data-foxy-cloak],
   foxy-astro-subscriptions[data-foxy-cloak],
   foxy-astro-payment-method[data-foxy-cloak]
@@ -316,6 +317,7 @@
   foxy-astro-show[hidden],
   foxy-astro-sign-up[hidden],
   foxy-astro-profile[hidden],
+  foxy-astro-default-address[hidden],
   foxy-astro-orders[hidden],
   foxy-astro-subscriptions[hidden],
   foxy-astro-payment-method[hidden]
@@ -328,6 +330,7 @@
   foxy-astro-sign-in [hidden],
   foxy-astro-sign-up [hidden],
   foxy-astro-profile [hidden],
+  foxy-astro-default-address [hidden],
   foxy-astro-orders [hidden],
   foxy-astro-subscriptions [hidden],
   foxy-astro-payment-method [hidden]

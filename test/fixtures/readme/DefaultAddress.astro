@@ -1,0 +1,162 @@
+---
+import { DefaultAddress } from "@foxy.io/astro/portal";
+---
+
+<DefaultAddress type="billing">
+  <p data-foxy-live role="status" aria-live="polite"></p>
+  <div data-foxy="content">
+    <section aria-labelledby="billing-title">
+      <h2 id="billing-title">Billing address</h2>
+      <p data-foxy="summary" class="address-summary"></p>
+      <form data-foxy-form="address" method="post" novalidate>
+        <div>
+          <label for="billing-first-name">First name</label>
+          <input
+            id="billing-first-name"
+            data-foxy="first-name"
+            type="text"
+            autocomplete="billing given-name"
+            maxlength="50"
+            aria-describedby="billing-first-name-error"
+          />
+          <p
+            id="billing-first-name-error"
+            data-foxy="first-name-error"
+            hidden
+          ></p>
+        </div>
+        <div>
+          <label for="billing-last-name">Last name</label>
+          <input
+            id="billing-last-name"
+            data-foxy="last-name"
+            type="text"
+            autocomplete="billing family-name"
+            maxlength="50"
+            aria-describedby="billing-last-name-error"
+          />
+          <p
+            id="billing-last-name-error"
+            data-foxy="last-name-error"
+            hidden
+          ></p>
+        </div>
+        <div>
+          <label for="billing-company">Company</label>
+          <input
+            id="billing-company"
+            data-foxy="company"
+            type="text"
+            autocomplete="billing organization"
+            maxlength="50"
+            aria-describedby="billing-company-error"
+          />
+          <p id="billing-company-error" data-foxy="company-error" hidden></p>
+        </div>
+        <div>
+          <label for="billing-address1">Street address</label>
+          <input
+            id="billing-address1"
+            data-foxy="address1"
+            type="text"
+            autocomplete="billing address-line1"
+            required
+            maxlength="100"
+            aria-describedby="billing-address1-error"
+          />
+          <p id="billing-address1-error" data-foxy="address1-error" hidden></p>
+        </div>
+        <div>
+          <label for="billing-address2">Apartment, suite, etc.</label>
+          <input
+            id="billing-address2"
+            data-foxy="address2"
+            type="text"
+            autocomplete="billing address-line2"
+            maxlength="100"
+            aria-describedby="billing-address2-error"
+          />
+          <p id="billing-address2-error" data-foxy="address2-error" hidden></p>
+        </div>
+        <div>
+          <label for="billing-city">City</label>
+          <input
+            id="billing-city"
+            data-foxy="city"
+            type="text"
+            autocomplete="billing address-level2"
+            maxlength="50"
+            aria-describedby="billing-city-error"
+          />
+          <p id="billing-city-error" data-foxy="city-error" hidden></p>
+        </div>
+        <div>
+          <label for="billing-country">Country</label>
+          <select
+            id="billing-country"
+            data-foxy="country"
+            autocomplete="billing country"
+            required
+            aria-describedby="billing-country-error"
+          ></select>
+          <p id="billing-country-error" data-foxy="country-error" hidden></p>
+        </div>
+        <div data-foxy="region-select-field" hidden>
+          <label for="billing-region-select">State or region</label>
+          <select
+            id="billing-region-select"
+            data-foxy="region-select"
+            autocomplete="billing address-level1"
+            aria-describedby="billing-region-select-error"
+          ></select>
+          <p
+            id="billing-region-select-error"
+            data-foxy="region-select-error"
+            hidden
+          ></p>
+        </div>
+        <div data-foxy="region-field">
+          <label for="billing-region">State or region</label>
+          <input
+            id="billing-region"
+            data-foxy="region"
+            type="text"
+            autocomplete="billing address-level1"
+            maxlength="50"
+            aria-describedby="billing-region-error"
+          />
+          <p id="billing-region-error" data-foxy="region-error" hidden></p>
+        </div>
+        <div>
+          <label for="billing-postal-code">Postal code</label>
+          <input
+            id="billing-postal-code"
+            data-foxy="postal-code"
+            type="text"
+            autocomplete="billing postal-code"
+            maxlength="50"
+            aria-describedby="billing-postal-code-error"
+          />
+          <p
+            id="billing-postal-code-error"
+            data-foxy="postal-code-error"
+            hidden
+          ></p>
+        </div>
+        <div>
+          <label for="billing-phone">Phone</label>
+          <input
+            id="billing-phone"
+            data-foxy="phone"
+            type="tel"
+            autocomplete="billing tel"
+            maxlength="50"
+            aria-describedby="billing-phone-error"
+          />
+          <p id="billing-phone-error" data-foxy="phone-error" hidden></p>
+        </div>
+        <button type="submit">Save address</button>
+      </form>
+    </section>
+  </div>
+</DefaultAddress>

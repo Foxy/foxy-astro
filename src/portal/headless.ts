@@ -12,7 +12,10 @@ type Template = DefaultTreeAdapterTypes.Template;
 
 /** The components that render only the site's own markup. */
 export type HeadlessName =
-  "CustomerProfile" | "OrderHistory" | "SubscriptionList";
+  | "CustomerProfile"
+  | "DefaultAddress"
+  | "OrderHistory"
+  | "SubscriptionList";
 
 /** The component being checked and the page it is on, for error messages. */
 export interface SlotContext {
@@ -37,7 +40,9 @@ export function checkSlot(
     misplacedHook(fragment) ??
     (context.component === "CustomerProfile"
       ? profileProblem(fragment)
-      : listProblem(fragment, context.component === "SubscriptionList"));
+      : context.component === "DefaultAddress"
+        ? addressProblem(fragment)
+        : listProblem(fragment, context.component === "SubscriptionList"));
   return problem
     ? new AstroError(
         `@foxy.io/astro: <${context.component}> on page ${context.page}: ${problem.message}`,
@@ -215,6 +220,47 @@ function profileProblem(fragment: ParentNode): Problem | undefined {
         hint: "Add the input inside that form.",
       };
     }
+  }
+  return undefined;
+}
+
+/** Rules 13 to 15, for DefaultAddress. */
+function addressProblem(fragment: ParentNode): Problem | undefined {
+  const form = find(
+    fragment,
+    (e) => isHtml(e, "form") && attribute(e, "data-foxy-form") === "address",
+  );
+  if (!form) {
+    return {
+      message: 'has no <form data-foxy-form="address">.',
+      hint: 'Add the form, such as <form data-foxy-form="address">…</form>, outside any <template>.',
+    };
+  }
+  if (
+    !find(
+      form,
+      (e) => isHtml(e, "input") && attribute(e, "data-foxy") === "address1",
+    )
+  ) {
+    return {
+      message:
+        '<form data-foxy-form="address"> has no <input data-foxy="address1">.',
+      hint: "Add the input inside that form.",
+    };
+  }
+  if (
+    !find(
+      form,
+      (e) =>
+        (isHtml(e, "input") || isHtml(e, "select")) &&
+        attribute(e, "data-foxy") === "country",
+    )
+  ) {
+    return {
+      message:
+        '<form data-foxy-form="address"> has no data-foxy="country" (an <input> or a <select>).',
+      hint: "Add the input or select inside that form.",
+    };
   }
   return undefined;
 }
