@@ -187,6 +187,17 @@ describe("README and docs setup", () => {
     expect(membersDoc).toMatch(setup);
     expect(membersDoc).toContain("FoxyMembersOptions");
     expect(membersDoc).toContain("runs twice");
+    // The adapter a deployed site needs to run the middleware: the
+    // official ones, how to add one, and the on-demand rendering it enables.
+    for (const adapter of [
+      "@astrojs/node",
+      "@astrojs/cloudflare",
+      "@astrojs/vercel",
+    ]) {
+      expect(membersDoc).toContain(adapter);
+    }
+    expect(membersDoc).toContain('output: "server"');
+    expect(membersDoc).toContain("export const prerender = false");
     for (const { file, text } of markdownFiles) {
       expect(text, file).not.toContain("Integration follow-up");
     }
