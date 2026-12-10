@@ -645,6 +645,41 @@ describe("foxy-astro-default-address: country and region selects", () => {
     ]);
   });
 
+  it("keeps the site's empty option text when it has no value attribute", async () => {
+    const slot = SELECT_SLOT.replace(
+      '<select data-foxy="country"></select>',
+      '<select data-foxy="country"><option>Choose a country</option></select>',
+    ).replace(
+      '<select data-foxy="region-select"></select>',
+      '<select data-foxy="region-select"><option>Choose a state</option></select>',
+    );
+    const element = await mountSignedIn("billing", slot);
+    await vi.waitFor(() =>
+      expect(
+        $<HTMLSelectElement>(element, "country").options.length,
+      ).toBeGreaterThan(1),
+    );
+    expect(options($<HTMLSelectElement>(element, "country"))[0]).toEqual([
+      "",
+      "Choose a country",
+    ]);
+    await vi.waitFor(() =>
+      expect($<HTMLSelectElement>(element, "region-select").value).toBe("TX"),
+    );
+    expect(options($<HTMLSelectElement>(element, "region-select"))[0]).toEqual([
+      "",
+      "Choose a state",
+    ]);
+    // A refill (another country's regions) keeps it too.
+    chooseCountry(element, "CA");
+    await vi.waitFor(() =>
+      expect(options($<HTMLSelectElement>(element, "region-select"))).toEqual([
+        ["", "Choose a state"],
+        ["ON", "Ontario"],
+      ]),
+    );
+  });
+
   it("clears the region error when the country changes the region control", async () => {
     const element = await mountSelects();
     await vi.waitFor(() =>

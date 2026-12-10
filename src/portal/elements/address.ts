@@ -419,7 +419,10 @@ function entries(
 /**
  * Replaces `select`'s options with an empty one and `list`, and selects
  * `value`. The empty option keeps the text the site gave it, such as
- * "Choose a country".
+ * "Choose a country": an `<option value="">…</option>`, or a bare
+ * `<option>…</option>` (whose value defaults to its text, so it has no
+ * `value` attribute). Options a site puts in the select are replaced
+ * either way; the first one's text is the only thing kept.
  */
 function fillSelect(
   select: HTMLSelectElement,
@@ -427,7 +430,10 @@ function fillSelect(
   value: string,
 ): void {
   const first = select.options[0];
-  const placeholder = first && first.value === "" ? first.textContent : "";
+  const placeholder =
+    first && (first.value === "" || !first.hasAttribute("value"))
+      ? first.textContent
+      : "";
   const options = [["", placeholder], ...list].map(([optionValue, text]) => {
     const option = document.createElement("option");
     option.value = optionValue;
