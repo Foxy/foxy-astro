@@ -4,27 +4,49 @@ import config from "virtual:@foxy.io/astro/config";
 import {
   cartParams,
   cartUrl,
-  productParams,
+  numberedProducts,
   splitProps,
+  omitEmptyParams,
   type CartProps,
+  type ChildProductsProps,
   type ProductProps,
 } from "./params.ts";
+import { fieldSigner, signParams } from "./signing.ts";
+import { storeSecret } from "./verification.ts";
 
 /**
- * A product's props and the cart's props, plus any attributes of the `<a>` element except `href`,
- * which the component sets. Attributes that share a name with a product or cart prop (such as
- * `name`) are product or cart props.
+ * A product's props, its child products and the cart's props, plus any attributes of the `<a>`
+ * element except `href`, which the component sets. Attributes that share a name with a product or
+ * cart prop (such as `name`) are product or cart props.
  */
 type Props = ProductProps &
+  ChildProductsProps &
   CartProps &
-  Omit<HTMLAttributes<"a">, "href" | keyof ProductProps | keyof CartProps>;
+  Omit<
+    HTMLAttributes<"a">,
+    "href" | keyof ProductProps | keyof ChildProductsProps | keyof CartProps
+  >;
 
-const { product, cart, attributes } = splitProps(Astro.props, ["href"]);
+const { product, childProducts, cart, attributes } = splitProps(Astro.props, [
+  "href",
+]);
 const context = { component: "<AddToCartLink>", page: Astro.url.pathname };
-const href = cartUrl(config.hostedCartUrl, [
-  ...productParams(product, context),
+// Read before anything else, so that a missing secret fails the first page that needs it.
+const secret = config.productVerification ? storeSecret() : undefined;
+const products = numberedProducts(product, childProducts, context, {
+  productVerification: config.productVerification,
+});
+const params = omitEmptyParams([
+  ...products.flatMap(({ params }) => params),
   ...cartParams(cart, product, context),
 ]);
+// With product verification on, `numberedProducts` has checked that every product has a code.
+const href = cartUrl(
+  config.hostedCartUrl,
+  secret === undefined
+    ? params
+    : await signParams(params, await fieldSigner(products, secret)),
+);
 ---
 
 <a {...attributes} href={href}><slot /></a>

@@ -1,0 +1,9 @@
+---
+import type { ComponentProps } from "astro/types";
+import CartVisibility from "./CartVisibility.astro";
+
+/** Any attributes of the element, and `as` to choose a `div` (the default) or a `span`. */
+type Props = Omit<ComponentProps<typeof CartVisibility>, "hook">;
+---
+
+<CartVisibility {...Astro.props} hook="minicart-empty"><slot /></CartVisibility>

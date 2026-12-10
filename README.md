@@ -2,6 +2,11 @@
 
 Astro components for selling through a [Foxy](https://www.foxy.io) store's hosted cart, plus customer portal components and a members middleware built on the store's Customer API.
 
+- **Cart**: add-to-cart links and forms, and a mini-cart, rendered as plain HTML on the server.
+- **Product verification**: links and forms signed with your store's secret, so the price or any product parameters cannot be tampered.
+- **Customer portal**: sign-in, sign-up, profile, orders, subscriptions and saved card, on your own pages.
+- **Members middleware**: protect pages on the server by sign-in, subscription or customer attribute.
+
 ## Installation
 
 Requires Astro 7.
@@ -22,42 +27,25 @@ export default defineConfig({
 });
 ```
 
-## Options
+The integration loads Foxy's loader on every page, so don't add Foxy's loader snippet to your layouts. Foxy's hooks and `<ClientRouter />` work too: see [Foxy's loader](docs/cart.md#foxys-loader).
 
-### `store` (required)
+### Options
 
-Your Foxy store's `foxycart.com` domain or custom domain, as a bare domain: no protocol, path, port or trailing slash, e.g. `mystore.foxycart.com` or `cart.example.com`.
+#### `store` (required)
 
-### `members`
+Your store's `foxycart.com` domain or custom domain, as a bare domain with no protocol, path, port or trailing slash, e.g. `mystore.foxycart.com` or `cart.example.com`.
 
-Protects pages on the server and registers the members middleware for you. It takes the middleware's options, except `base` and `fetch`. See [Members middleware](docs/members.md).
+#### `productVerification`
 
-## Foxy's loader
+Default `false`. Signs add-to-cart links and forms with your store's secret. When it's on, set the `FOXY_STORE_SECRET` environment variable to that secret. See [Product verification](docs/cart.md#product-verification).
 
-The integration loads Foxy's loader on every page, so don't add Foxy's loader snippet to your layouts.
+#### `members`
 
-### Foxy hooks
+Protects pages on the server and registers the members middleware for you. Takes the middleware's options, except `base` and `fetch`. See [Members middleware](docs/members.md).
 
-Your own inline scripts run before the loader, so you can set Foxy's hooks anywhere in the page:
+## Cart
 
-```astro
-<script is:inline>
-  var FC = FC || {};
-  FC.onLoad = function () {
-    FC.client.on("ready.done", function () {
-      // ...
-    });
-  };
-</script>
-```
-
-Use `is:inline`: in Astro's bundled scripts, `var FC` isn't a global.
-
-### `<ClientRouter />`
-
-Works with no extra setup. After each client-side navigation, the integration loads a fresh copy of the loader, so Foxy picks up the new page's forms, links and mini-cart.
-
-## Add-to-cart link
+Add a product with a link:
 
 ```astro
 ---
@@ -69,81 +57,47 @@ import { AddToCartLink } from "@foxy.io/astro/cart";
 </AddToCartLink>
 ```
 
-Renders a link to your store's hosted cart, with the props as URL-encoded query parameters. The link's content is whatever you put inside it, and other attributes, such as `class` or `target`, go on the `<a>`.
-
-## Add-to-cart form
+Or with a form, when customers choose options or fill in fields:
 
 ```astro
 ---
 import { AddToCartForm } from "@foxy.io/astro/cart";
 ---
 
-<AddToCartForm name="Mug" price={12.5} code="MUG-1" class="product-form">
-  <label>
-    Size
-    <select name="size">
-      <option value="Small">Small</option>
-      <option value="Large{p+2}">Large (+2.00)</option>
-    </select>
-  </label>
-  <label>
-    Engraving
-    <input type="text" name="engraving" maxlength="20" />
-  </label>
-  <label>
-    Quantity
-    <input type="number" name="quantity" value="1" min="1" />
-  </label>
+<AddToCartForm name="Mug" price={12.5} code="MUG-1">
+  <select name="size">
+    <option value="Small">Small</option>
+    <option value="Large{p+2}">Large (+2.00)</option>
+  </select>
+  <input type="number" name="quantity" value="1" min="1" />
   <button type="submit">Add to cart</button>
 </AddToCartForm>
 ```
 
-Renders a form that posts to your store's hosted cart. The props become hidden fields, followed by the markup you put inside the form: the inputs customers choose from and fill in, and the submit button. Fields in your markup are sent as written: a field named after a Foxy parameter, such as `quantity`, sets it, and other names, such as `size` above, become [custom options](#custom-options). Other attributes, such as `class` or `id`, go on the `<form>`, and the [props](#props) are the same as the link's.
+Both take Foxy's product parameters as camelCase props, such as `name`, `price`, `code` and `subFrequency`, plus `customOptions`, `childProducts`, `sessionVariables` and the cart parameters. Fields in a form are sent as written: `quantity` sets the quantity, and `size` becomes a custom option.
 
-A field can be set by a prop or by your markup, not both: `quantity={2}` together with a `quantity` input fails the build, naming the field and the product. To let customers choose, leave the prop out.
-
-## Props
-
-The form and the link take the same props.
-
-### Product props
-
-Foxy's [product parameters](https://www.foxy.io/help/categories/product-parameters), in camelCase: `name`, `price`, `code`, `image`, `url`, `quantity`, `quantityMin`, `quantityMax`, `category`, `expires`, `weight`, `length`, `width`, `height`, `shipTo`, `subFrequency`, `subStartDate`, `subEndDate`, `discountQuantityAmount`, `discountQuantityPercentage`, `discountPriceAmount` and `discountPricePercentage`.
-
-`name` and `price` are required: leaving either out fails the build. The one exception is a form with a `price` field, such as a donation form. `price` is a number, or a string with a currency code, e.g. `"10CAD"`.
-
-`ga` takes Foxy's [Google Analytics parameters](https://www.foxy.io/help/articles/google-analytics-parameters), keyed by GA4's item parameter names: `ga={{ item_id: "MUG-1", item_brand: "Acme" }}` sends `_ga_item_id` and `_ga_item_brand`. Customers don't see them.
-
-### Custom options
-
-`customOptions` adds fixed product fields that aren't Foxy parameters, such as a color or a gift-wrap choice. Each key is sent exactly as written, and Foxy stores it with the product:
+Show a summary of the customer's cart, which Foxy keeps up to date:
 
 ```astro
-<AddToCartLink
-  name="Mug"
-  price={12.5}
-  customOptions={{ color: "Red", "Gift Wrap": "Yes{p+3}" }}
->
-  Buy a red mug, gift-wrapped
-</AddToCartLink>
+---
+import {
+  CartEmpty,
+  CartLink,
+  CartNotEmpty,
+  CartQuantity,
+  CartTotal,
+} from "@foxy.io/astro/cart";
+---
+
+<CartNotEmpty>
+  <CartLink>
+    <CartQuantity /> in cart: $<CartTotal />
+  </CartLink>
+</CartNotEmpty>
+<CartEmpty>Your cart is empty</CartEmpty>
 ```
 
-Values can use Foxy's [option modifiers](https://www.foxy.io/help/articles/modify-price-weight-code-or-category-with-option-modifiers), such as `{p+3}` to add 3 to the price.
-
-### Session variables
-
-`sessionVariables` stores [session variables](https://www.foxy.io/help/articles/pass-session-variables-through-the-cart) on the whole cart rather than on the product. Each key is sent with Foxy's `h:` prefix: `sessionVariables={{ referrer: "spring-fair" }}` sends `h:referrer=spring-fair`.
-
-> [!WARNING]
-> Session variables are never verified, even with Foxy's product verification turned on. Customers can see and change them, so never trust them: don't use them for prices, discounts, permissions or anything else that matters if a customer edits it.
-
-### Cart props
-
-Foxy's [non-product cart parameters](https://www.foxy.io/help/articles/cart-parameters-reference), in camelCase, which apply to the whole cart: `cart`, `empty`, `coupon`, `redirect`, `templateSet` and `_ke`.
-
-`cart` only takes values that add the product: `"add"`, `"checkout"` or `"checkout_paypal_express"`. `coupon` takes one code or an array of codes.
-
-`utm` takes UTM tags by their full names: `utm={{ utm_source: "newsletter", utm_medium: "email" }}` sends `utm_source` and `utm_medium`.
+Every prop, child products, product verification and the mini-cart parts are in the [cart components guide](docs/cart.md).
 
 ## Customer portal
 
@@ -200,6 +154,20 @@ export default defineConfig({
 ```
 
 The options, rule kinds and caveats are in the [members middleware guide](docs/members.md).
+
+## Documentation
+
+- [Cart components](docs/cart.md): add-to-cart links and forms, their props, child products, product verification and the mini-cart.
+- [Customer portal](docs/portal.md): the portal components, their hooks and examples, styling, events and the browser client.
+- [Members middleware](docs/members.md): protect pages on the server by sign-in, subscription or customer attribute.
+
+## Development
+
+```bash
+npm test          # run the tests
+npm run check     # type-check with astro check
+npm run format    # format with Prettier
+```
 
 ## License
 

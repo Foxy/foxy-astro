@@ -137,6 +137,18 @@ describe("<AddToCartForm>", () => {
     ]);
   });
 
+  // Foxy drops an empty field, as the link leaves it out.
+  it("leaves out props with an empty value", async () => {
+    const form = await builtForm(
+      `<AddToCartForm name="Mug" price={10} image="" customOptions={{ gift: "" }} coupon="" sessionVariables={{ ref: "" }} />`,
+    );
+    expect(form.hiddenFields).toEqual([
+      ["name", "Mug"],
+      ["price", "10"],
+      ["h:ref", ""],
+    ]);
+  });
+
   it("escapes special characters in hidden field values", async () => {
     const form = await builtForm(
       `<AddToCartForm name={'Mug "Large" <b> & co'} price={10} />`,

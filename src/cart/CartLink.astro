@@ -1,0 +1,13 @@
+---
+import type { HTMLAttributes } from "astro/types";
+import config from "virtual:@foxy.io/astro/config";
+
+/** Any attributes of the `<a>` except `href`, which the component sets. */
+type Props = Omit<HTMLAttributes<"a">, "href">;
+
+// Set in the same object as the passed attributes, so `href` replaces a passed one: Astro would
+// render both if it were a separate attribute.
+const attributes = { ...Astro.props, href: `${config.hostedCartUrl}?cart=view` };
+---
+
+<a {...attributes}><slot /></a>
