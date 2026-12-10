@@ -1,6 +1,7 @@
 import { PortalError } from "../client/errors";
 import type { Address } from "../client/types";
 import { define } from "./base";
+import { COUNTRIES, REGIONS } from "./country-data";
 import { FoxyFormElement, type Rule, type Task } from "./form";
 
 type Key = keyof Address;
@@ -24,16 +25,19 @@ const FIELDS: readonly [hook: string, key: Key, max: number][] = [
 
 const EMPTY = Object.fromEntries(FIELDS.map(([, key]) => [key, ""])) as Values;
 
-/** A country from `GET /countries`. */
-interface Country {
-  name: string;
-  regionsRequired: boolean;
-}
-
-/** The answer of `GET /countries` and `GET /regions`: entries keyed by code. */
-interface Helper {
-  values?: Record<string, { default?: string } & Record<string, unknown>> | [];
-}
+/** Every country, by code and by name (see `country-data.ts`). */
+const COUNTRY_NAMES = new Map(COUNTRIES);
+/** The countries as select options, by name. */
+const COUNTRY_OPTIONS = [...COUNTRIES].sort(([, a], [, b]) =>
+  a.localeCompare(b),
+);
+/** Region names by country code and region code. */
+const REGION_NAMES = new Map(
+  Object.entries(REGIONS).map(([country, regions]) => [
+    country,
+    new Map(regions),
+  ]),
+);
 
 /**
  * One of the signed-in customer's default addresses, billing or shipping
@@ -41,9 +45,11 @@ interface Helper {
  * the page's HTML; this element fills it in, checks it and sends the
  * changed fields. Nothing is shown when signed out.
  *
- * A country `<select>` is filled from `GET /countries`. A region
+ * A country `<select>` is filled with every country, and a region
  * `<select data-foxy="region-select">`, when present, replaces the region
- * text input for countries that have regions.
+ * text input for countries that have regions. Both lists are bundled with
+ * the package, so filling them needs no request; the store decides on save
+ * whether a changed country is allowed.
  */
 export class FoxyDefaultAddress extends FoxyFormElement {
   protected readonly forms = ["address"] as const;
@@ -51,13 +57,8 @@ export class FoxyDefaultAddress extends FoxyFormElement {
   #saved: Values = { ...EMPTY };
   /** Names the session whose address is on screen; null while none is. */
   #key: string | null = null;
-  /** The store's countries by code, once loaded; null if not (yet) known. */
-  #countries: Map<string, Country> | null = null;
-  #countriesFailed = false;
   /** Whether the region select is the region control on screen. */
   #regionSelectShown = false;
-  /** Number of region lists asked for, so only the latest one is shown. */
-  #regionRuns = 0;
 
   constructor() {
     super();
@@ -93,9 +94,6 @@ export class FoxyDefaultAddress extends FoxyFormElement {
     let address: Address;
     try {
       address = await this.client.get<Address>(this.#path, { signal });
-      if (this.#countrySelect() && !this.#countries) {
-        await this.#loadCountries(signal);
-      }
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof PortalError && error.code === "unauthorized") {
@@ -109,13 +107,12 @@ export class FoxyDefaultAddress extends FoxyFormElement {
     if (!(await this.#sameSession(key, signal))) return;
     if (signal.aborted || this.flow) return;
     this.#fill(address);
-    await this.#showRegions(this.#saved.country, this.#saved.region, signal);
-    if (signal.aborted || this.flow) return;
+    this.#showRegions(this.#saved.country, this.#saved.region);
     this.#key = key;
     this.hidden = false;
     const content = this.field<HTMLElement>("content");
     if (content) content.hidden = false;
-    this.announce(this.#countriesFailed ? this.labels.countriesLoadFailed : "");
+    this.announce("");
   }
 
   /**
@@ -136,9 +133,6 @@ export class FoxyDefaultAddress extends FoxyFormElement {
     this.#key = null;
     this.#saved = { ...EMPTY };
     this.#regionSelectShown = false;
-    // A region list asked for with the connection signal (a country change)
-    // must not land after this: it would refill the cleared selects.
-    this.#regionRuns++;
     for (const [hook] of FIELDS) {
       const control = this.field<Control>(hook);
       if (!control) continue;
@@ -166,38 +160,6 @@ export class FoxyDefaultAddress extends FoxyFormElement {
     this.announce(this.messageFor(error));
   }
 
-  /** The country control when it is a select, else null. */
-  #countrySelect(): HTMLSelectElement | null {
-    const control = this.field("country");
-    return control instanceof HTMLSelectElement ? control : null;
-  }
-
-  /**
-   * Reads the store's countries. A failure other than an ended session
-   * leaves the list unknown and is announced; the form stays usable.
-   */
-  async #loadCountries(signal: AbortSignal): Promise<void> {
-    try {
-      const helper = await this.client.get<Helper>("/countries", { signal });
-      const countries = new Map<string, Country>();
-      for (const [code, value] of entries(helper)) {
-        if (value.active === false) continue;
-        countries.set(code, {
-          name: typeof value.default === "string" ? value.default : code,
-          regionsRequired: value.regions_required === true,
-        });
-      }
-      this.#countries = countries;
-      this.#countriesFailed = false;
-    } catch (error) {
-      if (signal.aborted) throw error;
-      if (error instanceof PortalError && error.code === "unauthorized") {
-        throw error;
-      }
-      this.#countriesFailed = true;
-    }
-  }
-
   #fill(address: Partial<Address>): void {
     const saved = { ...EMPTY };
     for (const [, key] of FIELDS) saved[key] = address[key] ?? "";
@@ -214,12 +176,12 @@ export class FoxyDefaultAddress extends FoxyFormElement {
     this.#showSummary();
   }
 
-  /** The store's countries by name, plus `selected` if the store has no such country. */
+  /** Every country by name, plus `selected` if it is not among them. */
   #fillCountries(select: HTMLSelectElement, selected: string): void {
-    const list = [...(this.#countries ?? new Map<string, Country>())]
-      .map(([code, { name }]) => [code, name] as [string, string])
-      .sort(([, a], [, b]) => a.localeCompare(b));
-    if (selected && !this.#countries?.has(selected)) {
+    const list = COUNTRY_OPTIONS.map(
+      ([code, name]) => [code, name] as [string, string],
+    );
+    if (selected && !COUNTRY_NAMES.has(selected)) {
       list.push([selected, selected]);
     }
     fillSelect(select, list, selected);
@@ -227,42 +189,24 @@ export class FoxyDefaultAddress extends FoxyFormElement {
 
   /**
    * Shows the region select filled with `country`'s regions, or the text
-   * input when the country has none, the list can't be read, or the page has
-   * no region select. `region` is the value to show.
+   * input when the country has none or the page has no region select.
+   * `region` is the value to show.
    */
-  async #showRegions(
-    country: string,
-    region: string,
-    signal: AbortSignal,
-  ): Promise<void> {
+  #showRegions(country: string, region: string): void {
     const select = this.field<HTMLSelectElement>("region-select");
     const text = this.field<HTMLInputElement>("region");
     if (text) text.value = region;
     if (!select) return;
-    const run = ++this.#regionRuns;
-    let list: [string, string][] = [];
-    if (country) {
-      try {
-        const helper = await this.client.get<Helper>("/regions", {
-          query: { country_code: country },
-          signal,
-        });
-        list = entries(helper).map(([code, value]) => [
-          code,
-          typeof value.default === "string" ? value.default : code,
-        ]);
-      } catch {
-        list = [];
-      }
-    }
-    if (signal.aborted || run !== this.#regionRuns) return;
-    if (list.length === 0) {
+    const names = REGION_NAMES.get(country);
+    if (!names) {
       fillSelect(select, [], "");
       this.#toggleRegion(false);
       return;
     }
-    list.sort(([, a], [, b]) => a.localeCompare(b));
-    if (region && !list.some(([code]) => code === region)) {
+    const list = [...names]
+      .map(([code, name]) => [code, name] as [string, string])
+      .sort(([, a], [, b]) => a.localeCompare(b));
+    if (region && !names.has(region)) {
       list.push([region, region]);
     }
     fillSelect(select, list, region);
@@ -281,22 +225,17 @@ export class FoxyDefaultAddress extends FoxyFormElement {
     if (select) select.hidden = !showSelect;
     if (text) text.hidden = showSelect;
     // An error belongs to the control that was showing when it was set, so
-    // hiding a control clears its error. The control now showing keeps its:
-    // it may still be invalid (an empty required select, newly filled).
+    // hiding a control clears its error. The control now showing keeps its.
     const hiddenControl = this.field<Control>(
       showSelect ? "region" : "region-select",
     );
     if (hiddenControl) this.fieldError(hiddenControl, "");
   }
 
-  /** A new country: its region list, and no region chosen. */
+  /** A new country: its regions, and no region chosen. */
   #countryChanged(): void {
     const country = this.field<Control>("country")?.value ?? "";
-    // Cleared now, not when the new list arrives: a save in between must not
-    // send the previous country's region with the new country.
-    const select = this.field<HTMLSelectElement>("region-select");
-    if (select) fillSelect(select, [], "");
-    void this.#showRegions(country, "", this.connectionSignal);
+    this.#showRegions(country, "");
   }
 
   /** The control the region is read from: the select when it is shown. */
@@ -317,7 +256,7 @@ export class FoxyDefaultAddress extends FoxyFormElement {
       s.address1,
       s.address2,
       [s.city, s.region, s.postal_code].filter(Boolean).join(" "),
-      this.#countries?.get(s.country)?.name ?? s.country,
+      COUNTRY_NAMES.get(s.country) ?? s.country,
     ]
       .filter(Boolean)
       .join("\n");
@@ -335,17 +274,6 @@ export class FoxyDefaultAddress extends FoxyFormElement {
       if (key === "country") value = value.toUpperCase();
       values[key] = value;
       rules.push([control as HTMLInputElement, this.#rule(key, value, max)]);
-    }
-    if (
-      this.#regionSelectShown &&
-      values.country !== undefined &&
-      this.#countries?.get(values.country)?.regionsRequired &&
-      !values.region
-    ) {
-      const region = rules.find(
-        ([control]) => control === this.#regionControl(),
-      );
-      if (region && !region[1]) region[1] = "regionRequired";
     }
     if (!this.check(rules)) return null;
 
@@ -377,11 +305,7 @@ export class FoxyDefaultAddress extends FoxyFormElement {
         if (signal.aborted) return;
         if (!(await this.#sameSession(key, signal)) || signal.aborted) return;
         this.#fill(saved);
-        await this.#showRegions(
-          this.#saved.country,
-          this.#saved.region,
-          signal,
-        );
+        this.#showRegions(this.#saved.country, this.#saved.region);
         if (signal.aborted) return;
         this.announce(this.labels.addressSaved);
       } catch (error) {
@@ -406,14 +330,6 @@ export class FoxyDefaultAddress extends FoxyFormElement {
     }
     return null;
   }
-}
-
-/** The entries of a `/countries` or `/regions` answer; none for an empty list. */
-function entries(
-  helper: Helper,
-): [string, { default?: string } & Record<string, unknown>][] {
-  const values = helper.values;
-  return values && !Array.isArray(values) ? Object.entries(values) : [];
 }
 
 /**
