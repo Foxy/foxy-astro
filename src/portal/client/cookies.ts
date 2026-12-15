@@ -41,6 +41,11 @@ function setCookie(
   doc.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}; ${attributes}`;
 }
 
+/**
+ * The cookies by name. When a name appears more than once, such as a copy set by another
+ * subdomain, the first one wins, as on the server, so the browser and the members middleware
+ * read the same session.
+ */
 function parseCookies(doc: Document): Map<string, string> {
   const cookies = new Map<string, string>();
   for (const pair of doc.cookie.split(";")) {
@@ -48,6 +53,7 @@ function parseCookies(doc: Document): Map<string, string> {
     if (index < 0) continue;
     try {
       const name = decodeURIComponent(pair.slice(0, index).trim());
+      if (cookies.has(name)) continue;
       cookies.set(name, decodeURIComponent(pair.slice(index + 1).trim()));
     } catch {
       // Not ours or corrupted: skip it. A missing cookie yields no session.

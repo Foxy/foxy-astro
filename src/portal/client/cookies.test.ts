@@ -111,6 +111,22 @@ describe("session cookies", () => {
     expect(readSession(document, NOW)).toBeNull();
   });
 
+  it("reads the first of duplicate cookies, as the server does", () => {
+    const cookie = [
+      "fx.customer=first",
+      "fx.customer.jwt=jwt-first",
+      `fx.customer.start=${encodeURIComponent(session.start)}`,
+      `fx.customer.duration=${session.expiresIn}`,
+      "fx.customer=planted",
+      "fx.customer.jwt=jwt-planted",
+    ].join("; ");
+    const doc = { cookie } as Document;
+    expect(readSession(doc, NOW)).toMatchObject({
+      sessionToken: "first",
+      jwt: "jwt-first",
+    });
+  });
+
   it("clearSession removes all five cookies and keeps unrelated ones", () => {
     document.cookie = "other=1; Path=/";
     writeSession(session, document, NOW);
