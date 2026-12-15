@@ -17,7 +17,7 @@ export interface FoxyOptions {
   /**
    * Whether to sign add-to-cart forms and links with Foxy's product verification, which must also
    * be turned on in the store. The store's secret is read from the `FOXY_STORE_SECRET` environment
-   * variable, never from options. Default `false`.
+   * variable, never from options. Default `true`.
    */
   productVerification?: boolean;
   /**

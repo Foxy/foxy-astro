@@ -18,7 +18,7 @@ const COLOR_PICKER = `<select name="color"><option>Red</option></select>
  */
 async function buildPage(markup: string) {
   return buildFixture({
-    options: { store: STORE },
+    options: { store: STORE, productVerification: false },
     pages: {
       "index.astro": `---
 import { AddToCartForm } from "@foxy.io/astro/cart";

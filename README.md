@@ -27,6 +27,8 @@ export default defineConfig({
 });
 ```
 
+[Product verification](#productverification) is on by default so add-to-cart links and forms are signed. Set the `FOXY_STORE_SECRET` environment variable to your store's secret, or turn it off with `productVerification: false`.
+
 The integration loads Foxy's loader on every page, so don't add Foxy's loader snippet to your layouts. Foxy's hooks and `<ClientRouter />` work too: see [Foxy's loader](docs/cart.md#foxys-loader).
 
 ### Options
@@ -37,7 +39,7 @@ Your store's `foxycart.com` domain or custom domain, as a bare domain with no pr
 
 #### `productVerification`
 
-Default `false`. Signs add-to-cart links and forms with your store's secret. When it's on, set the `FOXY_STORE_SECRET` environment variable to that secret. See [Product verification](docs/cart.md#product-verification).
+Default `true`. Signs add-to-cart links and forms with your store's secret. When it's on, set the `FOXY_STORE_SECRET` environment variable to that secret. Set it to `false` if your store doesn't use product verification. See [Product verification](docs/cart.md#product-verification).
 
 #### `members`
 

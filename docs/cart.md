@@ -316,7 +316,9 @@ These fail the build:
 
 Foxy's [HMAC product verification](https://www.foxy.io/help/articles/product-security-overview) stops anyone from changing a product's price or other fields before adding it to the cart. Once it's on in your store, Foxy rejects every add-to-cart field that isn't signed with your store's secret.
 
-### Turn it on
+### Set it up
+
+The integration's `productVerification` option is on by default, so it signs every add-to-cart link and form. To use it:
 
 1. In the Foxy admin, go to **Settings › Cart**. In the Advanced section, enable "Prevent product link and form tampering".
 2. Set the `FOXY_STORE_SECRET` environment variable to the cart signing key:
@@ -324,17 +326,6 @@ Foxy's [HMAC product verification](https://www.foxy.io/help/articles/product-sec
    ```bash
    # .env
    FOXY_STORE_SECRET=your-store-secret
-   ```
-
-3. Turn on the integration's `productVerification` option:
-
-   ```js
-   // astro.config.mjs
-   export default defineConfig({
-     integrations: [
-       foxy({ store: "mystore.foxycart.com", productVerification: true }),
-     ],
-   });
    ```
 
 The secret is read on the server only. Astro fails the build if browser code imports it, and it never appears in a page.
@@ -390,6 +381,24 @@ A Foxy parameter other than `quantity`, such as `price`, `code` or `weight`, tha
 | `<input type="number" name="price" value="--OPEN--">` | Open on purpose, such as for a donation.     |
 | `<input type="radio" name="price" value="10">`        | Fixed: customers choose one of your amounts. |
 | `<input type="text" name="code">`                     | Fails the build: the code must be fixed.     |
+
+### Turn it off
+
+If your store doesn't use product verification, turn the option off:
+
+```js
+// astro.config.mjs
+export default defineConfig({
+  integrations: [
+    foxy({ store: "mystore.foxycart.com", productVerification: false }),
+  ],
+});
+```
+
+With it off, links and forms aren't signed, products don't require a `code` (except a main product with child products), and `FOXY_STORE_SECRET` isn't read.
+
+> [!WARNING]
+> Turn off "Prevent product link and form tampering" in the Foxy admin too. If it's still enabled, Foxy rejects every add from an unsigned link or form.
 
 ## Mini-cart
 
