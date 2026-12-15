@@ -230,6 +230,8 @@ describe("OrderHistory markup", () => {
 
 describe("foxy-astro-orders: listing orders", () => {
   it("requests the first page, newest first, and renders a row per order", async () => {
+    // Pinned: with no page language, the total is formatted in the machine's locale.
+    document.documentElement.lang = "en-US";
     const element = await mountSignedIn({ pageSize: 10 });
     expect(queries()).toEqual([
       {
@@ -607,8 +609,12 @@ describe("foxy-astro-orders: signed out and failures", () => {
     document.documentElement.lang = "not a language!!";
     const element = await mountSignedIn();
     const first = rows(element)[0];
-    expect(fieldOf(first, "total")!.textContent).toContain("12.5");
-    expect(fieldOf(first, "total")!.textContent).not.toBe("12.5");
+    expect(fieldOf(first, "total")!.textContent).toBe(
+      new Intl.NumberFormat(undefined, {
+        style: "currency",
+        currency: "USD",
+      }).format(12.5),
+    );
     expect(fieldOf(first, "date")!.textContent).toMatch(/2029|15/);
     expect(fieldOf(first, "date")!.textContent).not.toBe(
       "2029-12-15T10:30:00-08:00",
