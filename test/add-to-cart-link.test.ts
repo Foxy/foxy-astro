@@ -7,7 +7,7 @@ const CART = "https://mystore.foxycart.com/cart";
 /** Builds one page whose body is `markup`, with `<AddToCartLink>` imported. */
 async function buildPage(markup: string) {
   return buildFixture({
-    options: { store: STORE },
+    options: { store: STORE, productVerification: false },
     pages: {
       "index.astro": `---
 import { AddToCartLink } from "@foxy.io/astro/cart";

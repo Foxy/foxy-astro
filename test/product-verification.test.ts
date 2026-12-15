@@ -30,6 +30,16 @@ async function buildVerified(
 }
 
 describe("product verification", () => {
+  it("is on when the option is left out", async () => {
+    const site = await buildFixture({
+      options: { store: STORE },
+      pages: { "index.astro": page(LINK) },
+    });
+    expect(site.error?.message).toContain(
+      "Product verification is on, but the FOXY_STORE_SECRET environment variable isn't set.",
+    );
+  });
+
   describe("without the secret", () => {
     it.each([
       ["<AddToCartLink>", LINK],
@@ -166,7 +176,7 @@ describe("product verification", () => {
 
     it("isn't required, nor checked in a form's slot, with product verification off", async () => {
       const site = await buildFixture({
-        options: { store: STORE },
+        options: { store: STORE, productVerification: false },
         pages: {
           "index.astro": page(
             `<AddToCartLink name="Mug" price={10}>Buy</AddToCartLink>

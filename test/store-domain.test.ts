@@ -29,7 +29,7 @@ describe("store domain", () => {
       storeDomain: "mystore.foxycart.com",
       loaderUrl: "https://cdn.foxycart.com/mystore/loader.js",
       hostedCartUrl: "https://mystore.foxycart.com/cart",
-      productVerification: false,
+      productVerification: true,
     });
   });
 
@@ -38,7 +38,7 @@ describe("store domain", () => {
       storeDomain: "cart.example.com",
       loaderUrl: "https://cdn.foxycart.com/cart.example.com/loader.js",
       hostedCartUrl: "https://cart.example.com/cart",
-      productVerification: false,
+      productVerification: true,
     });
   });
 
@@ -47,7 +47,7 @@ describe("store domain", () => {
       storeDomain: "mystore.foxycart.com",
       loaderUrl: "https://cdn.foxycart.com/mystore/loader.js",
       hostedCartUrl: "https://mystore.foxycart.com/cart",
-      productVerification: false,
+      productVerification: true,
     });
   });
 

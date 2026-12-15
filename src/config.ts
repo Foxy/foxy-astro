@@ -28,7 +28,7 @@ const HINT =
 /** Validates the integration's options and works out what components need. Throws on a bad value. */
 export function resolveConfig({
   store,
-  productVerification = false,
+  productVerification = true,
 }: {
   store?: unknown;
   productVerification?: unknown;
@@ -45,7 +45,7 @@ export function resolveConfig({
   if (typeof productVerification !== "boolean") {
     throw new AstroError(
       `@foxy.io/astro: The \`productVerification\` option must be \`true\` or \`false\`, not ${JSON.stringify(productVerification) ?? typeof productVerification}.`,
-      "Use productVerification: true to sign forms and links, or leave it out.",
+      "Leave it out or use productVerification: true to sign forms and links, or use productVerification: false to turn signing off.",
     );
   }
   const domain = store.toLowerCase();
