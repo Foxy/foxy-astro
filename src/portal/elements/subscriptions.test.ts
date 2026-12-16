@@ -251,6 +251,17 @@ beforeEach(() => {
         _embedded: { "fx:subscriptions": slice },
       });
     }
+    if (
+      (init?.method ?? "GET") === "GET" &&
+      path.startsWith("/subscriptions/")
+    ) {
+      const target = subscriptions.find((s) =>
+        String((s._links as { self: { href: string } }).self.href).endsWith(
+          path.replace("/subscriptions", ""),
+        ),
+      );
+      return target ? json(target) : json({}, 404);
+    }
     if (init?.method === "PATCH" && path.startsWith("/subscriptions/")) {
       const body = JSON.parse(String(init.body));
       patches.push({ path, body });
@@ -717,6 +728,306 @@ describe("foxy-astro-subscriptions: hosted links", () => {
     const row = rows(element)[0];
     expect(textOf(row, "billing")).toBe("Change card");
     expect(textOf(row, "modify")).toBe("Mine");
+  });
+});
+
+describe("foxy-astro-subscriptions: hosted links for the signed-in customer", () => {
+  /** The links that open subscription `n` straight away, with a version. */
+  const access = (n: number, version = "a") => ({
+    "fx:sub_access_url": {
+      href: `https://shop.example.com/cart?sub_access=${version}${n}`,
+    },
+    "fx:sub_access_modification_url": {
+      href: `https://shop.example.com/cart?sub_access=${version}${n}&cart=checkout`,
+    },
+  });
+
+  function withAccess(n: number, version = "a") {
+    const base = sub(n);
+    return { ...base, _links: { ...base._links, ...access(n, version) } };
+  }
+
+  let assign: ReturnType<typeof vi.fn<(url: string | URL) => void>>;
+  /** Whether each click reached the document with its default prevented. */
+  let prevented: boolean[];
+
+  /** Records each click, then stops the test browser from following it. */
+  const record = (event: Event) => {
+    prevented.push(event.defaultPrevented);
+    event.preventDefault();
+  };
+
+  beforeEach(() => {
+    assign = vi.fn<(url: string | URL) => void>();
+    vi.spyOn(window.location, "assign").mockImplementation(assign);
+    prevented = [];
+    document.addEventListener("click", record);
+  });
+
+  afterEach(() => {
+    document.removeEventListener("click", record);
+  });
+
+  function click(link: Element, init: MouseEventInit = {}) {
+    link.dispatchEvent(
+      new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        ...init,
+      }),
+    );
+  }
+
+  /** GETs of single subscriptions made so far. */
+  const oneGets = () =>
+    fetchMock.mock.calls
+      .filter(([, init]) => (init?.method ?? "GET") === "GET")
+      .map(([url]) => idOf(new URL(String(url))))
+      .filter((path) => path.startsWith("/subscriptions/"));
+
+  const navigated = async () => {
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
+    return String(assign.mock.calls[0][0]);
+  };
+
+  it("keeps today's links in the page, so other clicks and copies still work", async () => {
+    subscriptions = [withAccess(1)];
+    const element = await mountSignedIn();
+    const row = rows(element)[0];
+    expect(fieldOf(row, "billing")!.getAttribute("href")).toBe(
+      "https://shop.example.com/cart?sub_token=tok1",
+    );
+    expect(fieldOf(row, "modify")!.getAttribute("href")).toBe(
+      "https://shop.example.com/cart?sub_token=tok1&cart=checkout",
+    );
+    expect(oneGets()).toEqual([]);
+  });
+
+  it("opens billing with a link fetched at the click, not the one loaded with the list", async () => {
+    subscriptions = [withAccess(1, "old")];
+    const element = await mountSignedIn();
+    subscriptions = [withAccess(1, "new")];
+    click(fieldOf(rows(element)[0], "billing")!);
+    expect(await navigated()).toBe(
+      "https://shop.example.com/cart?sub_access=new1",
+    );
+    expect(prevented).toEqual([true]);
+    expect(oneGets()).toEqual(["/subscriptions/1"]);
+    const init = fetchMock.mock.calls.find(([url]) =>
+      String(url).endsWith("/subscriptions/1"),
+    )![1]!;
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer t");
+  });
+
+  it("adds sub_cancel=true to the cancel link and keeps its other parameters", async () => {
+    subscriptions = [withAccess(1)];
+    const element = await mountSignedIn();
+    click(fieldOf(rows(element)[0], "cancel")!);
+    const url = new URL(await navigated());
+    expect(url.searchParams.get("sub_access")).toBe("a1");
+    expect(url.searchParams.get("sub_cancel")).toBe("true");
+  });
+
+  it("opens the items page with the fresh modification link", async () => {
+    subscriptions = [withAccess(1)];
+    const element = await mountSignedIn();
+    click(fieldOf(rows(element)[0], "modify")!);
+    expect(await navigated()).toBe(
+      "https://shop.example.com/cart?sub_access=a1&cart=checkout",
+    );
+  });
+
+  it("fetches again on every click, never from the cache", async () => {
+    subscriptions = [withAccess(1, "first")];
+    const element = await mountSignedIn();
+    click(fieldOf(rows(element)[0], "billing")!);
+    await navigated();
+    subscriptions = [withAccess(1, "second")];
+    click(fieldOf(rows(element)[0], "billing")!);
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledTimes(2));
+    expect(String(assign.mock.calls[1][0])).toBe(
+      "https://shop.example.com/cart?sub_access=second1",
+    );
+  });
+
+  it.each([
+    ["the request fails", () => json({}, 500)],
+    [
+      "the API cannot be reached",
+      () => Promise.reject(new TypeError("Failed to fetch")),
+    ],
+  ])("uses today's link when %s", async (_name, answer) => {
+    subscriptions = [withAccess(1)];
+    const element = await mountSignedIn();
+    const listed = respond;
+    respond = (url, init) =>
+      idOf(url).startsWith("/subscriptions/") ? answer() : listed(url, init);
+    click(fieldOf(rows(element)[0], "cancel")!);
+    const url = new URL(await navigated());
+    expect(url.searchParams.get("sub_token")).toBe("tok1");
+    expect(url.searchParams.get("sub_cancel")).toBe("true");
+  });
+
+  it("uses today's link when the fresh response has no such link", async () => {
+    // sub() has no access links.
+    const element = await mountSignedIn();
+    click(fieldOf(rows(element)[0], "modify")!);
+    expect(await navigated()).toBe(
+      "https://shop.example.com/cart?sub_token=tok1&cart=checkout",
+    );
+  });
+
+  it("uses today's link when the fresh link is not a web address", async () => {
+    const element = await mountSignedIn();
+    subscriptions = [
+      sub(1, {
+        _links: {
+          ...(sub(1)._links as object),
+          "fx:sub_access_url": { href: "javascript:alert(1)" },
+        },
+      }),
+    ];
+    click(fieldOf(rows(element)[0], "billing")!);
+    expect(await navigated()).toBe(
+      "https://shop.example.com/cart?sub_token=tok1",
+    );
+  });
+
+  it("uses today's link without asking when the session changed elsewhere", async () => {
+    subscriptions = [withAccess(1)];
+    const element = await mountSignedIn();
+    signedInSession("someone-else");
+    click(fieldOf(rows(element)[0], "billing")!);
+    expect(await navigated()).toBe(
+      "https://shop.example.com/cart?sub_token=tok1",
+    );
+    expect(oneGets()).toEqual([]);
+  });
+
+  it.each([
+    ["Ctrl", { ctrlKey: true }],
+    ["Cmd", { metaKey: true }],
+    ["Shift", { shiftKey: true }],
+    ["Alt", { altKey: true }],
+    ["the middle button", { button: 1 }],
+  ])("leaves a click with %s to the browser", async (_name, init) => {
+    subscriptions = [withAccess(1)];
+    const element = await mountSignedIn();
+    click(fieldOf(rows(element)[0], "billing")!, init);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(prevented).toEqual([false]);
+    expect(oneGets()).toEqual([]);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("starts one request for a double click", async () => {
+    subscriptions = [withAccess(1)];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const listed = respond;
+    respond = async (url, init) => {
+      if (idOf(url).startsWith("/subscriptions/")) await gate;
+      return listed(url, init);
+    };
+    const element = await mountSignedIn();
+    const link = fieldOf(rows(element)[0], "billing")!;
+    click(link);
+    click(link);
+    await vi.waitFor(() => expect(oneGets().length).toBe(1));
+    expect(prevented).toEqual([true, true]);
+    release();
+    await navigated();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(oneGets().length).toBe(1);
+    expect(assign).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not navigate when the element is removed while the link loads", async () => {
+    subscriptions = [withAccess(1)];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const listed = respond;
+    respond = async (url, init) => {
+      if (idOf(url).startsWith("/subscriptions/")) {
+        await gate;
+        if (init?.signal?.aborted) throw new DOMException("x", "AbortError");
+      }
+      return listed(url, init);
+    };
+    const element = await mountSignedIn();
+    click(fieldOf(rows(element)[0], "billing")!);
+    await vi.waitFor(() => expect(oneGets().length).toBe(1));
+    const call = fetchMock.mock.calls.find(([url]) =>
+      String(url).endsWith("/subscriptions/1"),
+    )!;
+    element.remove();
+    expect(call[1]?.signal?.aborted).toBe(true);
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  describe("with a target", () => {
+    const TARGET_ROW = withRow(
+      '<li><a data-foxy-field="billing" target="_blank">Billing</a></li>',
+    );
+
+    function fakeWindow() {
+      return {
+        opener: window as unknown,
+        closed: false,
+        location: { href: "" },
+      };
+    }
+
+    it("opens the window during the click, without an opener, then sends it to the fresh link", async () => {
+      subscriptions = [withAccess(1)];
+      const popup = fakeWindow();
+      const open = vi
+        .spyOn(window, "open")
+        .mockImplementation(() => popup as unknown as Window);
+      const element = await mountSignedIn({}, { default: TARGET_ROW });
+      click(fieldOf(rows(element)[0], "billing")!);
+      expect(open).toHaveBeenCalledWith("", "_blank");
+      expect(popup.opener).toBeNull();
+      expect(prevented).toEqual([true]);
+      await vi.waitFor(() =>
+        expect(popup.location.href).toBe(
+          "https://shop.example.com/cart?sub_access=a1",
+        ),
+      );
+      expect(assign).not.toHaveBeenCalled();
+    });
+
+    it("sends the window to today's link when the request fails", async () => {
+      subscriptions = [withAccess(1)];
+      const popup = fakeWindow();
+      vi.spyOn(window, "open").mockImplementation(
+        () => popup as unknown as Window,
+      );
+      const element = await mountSignedIn({}, { default: TARGET_ROW });
+      const listed = respond;
+      respond = (url, init) =>
+        idOf(url).startsWith("/subscriptions/")
+          ? json({}, 500)
+          : listed(url, init);
+      click(fieldOf(rows(element)[0], "billing")!);
+      await vi.waitFor(() =>
+        expect(popup.location.href).toBe(
+          "https://shop.example.com/cart?sub_token=tok1",
+        ),
+      );
+    });
+
+    it("leaves the click to the browser when the window cannot be opened", async () => {
+      subscriptions = [withAccess(1)];
+      vi.spyOn(window, "open").mockImplementation(() => null);
+      const element = await mountSignedIn({}, { default: TARGET_ROW });
+      click(fieldOf(rows(element)[0], "billing")!);
+      expect(prevented).toEqual([false]);
+      expect(oneGets()).toEqual([]);
+    });
   });
 });
 
