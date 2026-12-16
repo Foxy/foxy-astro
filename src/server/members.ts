@@ -101,7 +101,11 @@ export interface MembersOptions {
  * ```
  */
 export interface FoxyLocals {
-  /** The signed-in customer, or null when signed out or the Customer API could not be read. */
+  /**
+   * The signed-in customer, or null when signed out or the Customer API could not be read.
+   * Always null on paths no rule covers: the middleware checks the customer only for those. Use
+   * `getCustomer` in such a page.
+   */
   customer: {
     id: number;
     email: string;
@@ -191,13 +195,11 @@ export function createMembersMiddleware(
       return respond(context, config, "signin");
     }
 
-    const token = await loadCustomer(context, config.api, locals);
-    if (rules.length === 0) {
-      const response = await next();
-      // The page may show customer data, so keep it out of shared caches.
-      return locals.customer ? keepPrivate(response) : response;
-    }
+    // A path no rule covers costs no Customer API call: otherwise any cookie value, valid or not,
+    // would trigger one per request. Such a page can call `getCustomer` itself.
+    if (rules.length === 0) return next();
 
+    const token = await loadCustomer(context, config.api, locals);
     const verdict = await decideAll(token, rules, config.api, locals);
     if (verdict !== "allow") return respond(context, config, verdict);
     return keepPrivate(await next());

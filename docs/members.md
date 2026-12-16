@@ -124,9 +124,12 @@ Details:
 - Paths are case-sensitive. A rule matches with or without the site's `base`.
 - Subscription rules read up to 300 subscriptions and trust the subscription's active flag. Attribute rules read the first 300 attributes.
 - Customer API answers are cached for 60 seconds by default, under a hashed copy of the session token. A customer who cancels can keep access for up to that long. A session token the Customer API refuses is remembered for as long, so a bad cookie is not checked again on every request. Set `cacheSeconds` to change it.
-- Responses for protected pages, and for any page where a signed-in customer was loaded, carry `Cache-Control: private, no-store`. A `Cache-Control` the page sets itself stays only when it has `private` or `no-store` without an argument and has neither `public` nor `s-maxage`. Any other value is replaced, because shared caches may store the response: a plain `max-age`, `no-cache` on its own, and `private="..."` or `no-cache="..."`, which cover only the named header fields. `requireCustomer` and `getCustomer` apply the same rule in a page.
+- The middleware asks the Customer API about the visitor only on paths a rule covers. On other paths it makes no call and `Astro.locals.foxy.customer` is `null`, whether or not the visitor is signed in: call [`getCustomer`](#check-a-customer-in-a-page) in a page that needs the customer.
+- Responses for protected pages carry `Cache-Control: private, no-store`. A `Cache-Control` the page sets itself stays only when it has `private` or `no-store` without an argument and has neither `public` nor `s-maxage`. Any other value is replaced, because shared caches may store the response: a plain `max-age`, `no-cache` on its own, and `private="..."` or `no-cache="..."`, which cover only the named header fields. `requireCustomer` and `getCustomer` apply the same rule in a page.
 - Malformed paths (dot segments, backslashes, over-long paths) get a 400.
-- If the Customer API cannot be reached, a visitor to a path a rule covers gets a 503. On other paths the page renders with `Astro.locals.foxy.customer` set to `null`.
+- If the Customer API cannot be reached, a visitor to a path a rule covers gets a 503.
+
+## Check a customer in a page
 
 Check a customer inside a page or endpoint the middleware does not cover:
 

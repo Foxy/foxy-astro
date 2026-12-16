@@ -616,14 +616,18 @@ describe("foxyMembers", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("loads the customer on unprotected paths and keeps that response private", async () => {
-    const { next, ctx, response } = await run(
-      MEMBERS,
-      context("/about", signedIn),
-    );
+  it("does not call the Customer API on paths no rule covers, even with a session cookie", async () => {
+    const { next, ctx } = await run(MEMBERS, context("/about", signedIn));
     expect(next).toHaveBeenCalledTimes(1);
-    expect(ctx.locals.foxy?.customer?.email).toBe("member@example.com");
-    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(ctx.locals.foxy?.customer).toBeNull();
+  });
+
+  it("does not call the Customer API for random session cookies on other paths", async () => {
+    for (let i = 0; i < 5; i++) {
+      await run(MEMBERS, context("/about", `fx.customer=random-${i}`));
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   describe("path handling", () => {
@@ -1392,40 +1396,11 @@ describe("foxyMembers", () => {
     );
   });
 
-  describe("Cache-Control on other pages with a signed-in customer", () => {
-    it.each([
-      "max-age=300",
-      "public, max-age=600",
-      "s-maxage=60",
-      "no-cache",
-      'private="Set-Cookie", max-age=600',
-    ])("replaces %s", async (value) => {
+  describe("Cache-Control on other pages", () => {
+    it("leaves the page's value alone, even with a session cookie", async () => {
       const { response } = await run(
         MEMBERS,
         context("/about", signedIn),
-        page({ "Cache-Control": value }),
-      );
-      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-    });
-
-    it.each(["private, max-age=60", "no-store"])("keeps %s", async (value) => {
-      const { response } = await run(
-        MEMBERS,
-        context("/about", signedIn),
-        page({ "Cache-Control": value }),
-      );
-      expect(response.headers.get("Cache-Control")).toBe(value);
-    });
-
-    it("sets private, no-store when the page sets nothing", async () => {
-      const { response } = await run(MEMBERS, context("/about", signedIn));
-      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-    });
-
-    it("leaves the page's value alone when no customer was loaded", async () => {
-      const { response } = await run(
-        MEMBERS,
-        context("/about"),
         page({ "Cache-Control": "public, max-age=600" }),
       );
       expect(response.headers.get("Cache-Control")).toBe("public, max-age=600");
