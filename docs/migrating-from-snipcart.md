@@ -30,6 +30,13 @@ export default defineConfig({
 });
 ```
 
+Product verification is on by default, so set your store's cart signing key as an environment variable. Pages with a cart link or form won't build without it.
+
+```bash
+# .env
+FOXY_STORE_SECRET=your-store-secret
+```
+
 ### 2. Remove Snipcart's script
 
 Delete the Snipcart snippet and `window.SnipcartSettings` from your layout. The integration loads Foxy's loader on every page, including after `<ClientRouter />` navigations, so there's nothing to add in its place.
@@ -101,9 +108,9 @@ In Snipcart these are set on each product. In Foxy they're set on a category in 
 
 Replace Snipcart's payment-interval attributes with `subFrequency`, and a trial with `subStartDate`. See [Subscriptions](#subscriptions).
 
-### 7. Turn on price checking
+### 7. Turn on tampering protection in the Foxy admin
 
-Snipcart re-reads your product pages to check prices. Foxy signs them during the build instead. Follow [Product verification](cart.md#product-verification). Every product will need a `code`, which your Snipcart `data-item-id` values already give you.
+Snipcart re-reads your product pages to check prices. Foxy signs them during the build instead. The package signs every link and form by default, using the `FOXY_STORE_SECRET` from step 1. In the Foxy admin, go to **Settings › Cart** and enable "Prevent product link and form tampering" so Foxy rejects anything unsigned. Every product needs a `code`, which your Snipcart `data-item-id` values already give you. See [Set it up](cart.md#set-it-up).
 
 ### 8. Set up the rest in the Foxy admin
 
@@ -117,7 +124,7 @@ Place a test order for each kind of product you sell (shipped, digital, subscrip
 
 | Snipcart attribute                          | Foxy parameter                | `@foxy.io/astro` prop                 | Notes                                                                                                                                                                                                                                                             |
 | ------------------------------------------- | ----------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `data-item-id`                              | `code`                        | `code`                                | Required once product verification is on.                                                                                                                                                                                                                         |
+| `data-item-id`                              | `code`                        | `code`                                | Required, because product verification is on by default.                                                                                                                                                                                                          |
 | `data-item-name`                            | `name`                        | `name`                                | Required in both.                                                                                                                                                                                                                                                 |
 | `data-item-price`                           | `price`                       | `price`                               | Required in both. For multicurrency stores, add the currency code: `price="10CAD"`.                                                                                                                                                                               |
 | `data-item-url`                             | `url`                         | `url`                                 | Snipcart uses it to re-check prices. Foxy uses it as the product's link in the cart. See [Price checking](#price-checking).                                                                                                                                       |
@@ -180,11 +187,11 @@ These are Snipcart's attribute-based subscriptions. Snipcart v3 also has plan-ba
 
 ## Price checking
 
-| Snipcart                                                                          | Foxy                                                                                                                                                                                              |
-| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Crawls `data-item-url` at checkout to check each product's price against the page | Signs each product during the build (HMAC). Set `productVerification: true` in the integration, set `FOXY_STORE_SECRET`, and turn on "Prevent product link and form tampering" in the Foxy admin. |
-| `data-item-id` required                                                           | `code` required on every product once verification is on. Map `data-item-id` → `code`.                                                                                                            |
-| The product URL must be reachable by Snipcart's crawler                           | No crawler, so products on pages behind a login or on localhost work too.                                                                                                                         |
+| Snipcart                                                                          | Foxy                                                                                                                                                        |
+| --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Crawls `data-item-url` at checkout to check each product's price against the page | Signs each product during the build (HMAC), on by default. Set `FOXY_STORE_SECRET` and turn on "Prevent product link and form tampering" in the Foxy admin. |
+| `data-item-id` required                                                           | `code` required on every product, because verification is on by default. Map `data-item-id` → `code`.                                                       |
+| The product URL must be reachable by Snipcart's crawler                           | No crawler, so products on pages behind a login or on localhost work too.                                                                                   |
 
 ## FAQ
 
