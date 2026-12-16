@@ -23,6 +23,28 @@ const PAGE_SIZE = 100;
 /** The most subscriptions shown, and the most requests made to get them. */
 const MAX_SUBSCRIPTIONS = 300;
 const MAX_REQUESTS = 10;
+/** How long a click on a hosted link waits for a fresh link before it uses the one on the page. */
+const LINK_TIMEOUT_MS = 10_000;
+
+/**
+ * The hosted pages a row links to. Each has the link the page shows, which
+ * works without the portal session, and the one that opens the subscription
+ * straight away for the signed-in customer. The second expires soon after
+ * the API sends it, so it is fetched when the link is clicked.
+ */
+const HOSTED = {
+  billing: { shown: "fx:sub_token_url", direct: "fx:sub_access_url" },
+  cancel: { shown: "fx:sub_token_url", direct: "fx:sub_access_url" },
+  modify: {
+    shown: "fx:sub_modification_url",
+    direct: "fx:sub_access_modification_url",
+  },
+} as const;
+type Hosted = keyof typeof HOSTED;
+
+const HOSTED_SELECTOR = Object.keys(HOSTED)
+  .map((name) => `a[href][data-foxy-field="${name}"]`)
+  .join(", ");
 
 interface Item {
   name?: unknown;
@@ -108,6 +130,34 @@ const isActive = (subscription: Subscription) =>
   subscription.is_active === true;
 
 /**
+ * The URL of a hosted page for `subscription`: the link shown on the page, or
+ * with `direct` the one that opens the subscription straight away. The cancel
+ * page is the billing page with `sub_cancel=true`. Null when the link is
+ * missing or not a web address.
+ */
+function hostedUrl(
+  subscription: Subscription,
+  name: Hosted,
+  direct: boolean,
+): string | null {
+  const rel = direct ? HOSTED[name].direct : HOSTED[name].shown;
+  const href = webUrl(subscription._links?.[rel]?.href);
+  if (!href || name !== "cancel") return href;
+  const url = new URL(href);
+  url.searchParams.set("sub_cancel", "true");
+  return url.href;
+}
+
+/** True for a plain primary-button click, which the page may handle itself. */
+const isPlainClick = (event: MouseEvent) =>
+  !event.defaultPrevented &&
+  event.button === 0 &&
+  !event.metaKey &&
+  !event.ctrlKey &&
+  !event.shiftKey &&
+  !event.altKey;
+
+/**
  * The signed-in customer's subscriptions, active ones first. The page
  * supplies a row template and a form template; this element clones them.
  * The customer can change the frequency and the next payment date within the
@@ -125,6 +175,8 @@ export class FoxySubscriptions extends FoxyFormElement {
   #edit: Edit | null = null;
   /** Counts attempts to open a form, so only the latest one counts. */
   #opens = 0;
+  /** True while a click on a hosted link fetches its fresh URL. */
+  #following = false;
 
   override connectedCallback(): void {
     super.connectedCallback();
@@ -135,6 +187,11 @@ export class FoxySubscriptions extends FoxyFormElement {
       "click",
       (event) => {
         const target = event.target instanceof Element ? event.target : null;
+        const link = target?.closest<HTMLAnchorElement>(HOSTED_SELECTOR);
+        if (link && this.contains(link)) {
+          this.#follow(event, link);
+          return;
+        }
         const edit = target?.closest<HTMLElement>('[data-foxy-field="edit"]');
         if (edit && this.contains(edit)) {
           void this.#toggle(edit);
@@ -352,19 +409,19 @@ export class FoxySubscriptions extends FoxyFormElement {
       if (!formatted) total.hidden = true;
     }
 
-    const links = subscription._links;
-    const billing = webUrl(links?.["fx:sub_token_url"]?.href);
-    setLink(slot("billing"), billing, labels.updateBilling);
-    let cancel: string | null = null;
-    if (billing && active && !ended) {
-      const url = new URL(billing);
-      url.searchParams.set("sub_cancel", "true");
-      cancel = url.href;
-    }
-    setLink(slot("cancel"), cancel, labels.cancelSubscription);
+    setLink(
+      slot("billing"),
+      hostedUrl(subscription, "billing", false),
+      labels.updateBilling,
+    );
+    setLink(
+      slot("cancel"),
+      active && !ended ? hostedUrl(subscription, "cancel", false) : null,
+      labels.cancelSubscription,
+    );
     setLink(
       slot("modify"),
-      webUrl(links?.["fx:sub_modification_url"]?.href),
+      hostedUrl(subscription, "modify", false),
       labels.changeItems,
     );
 
@@ -376,12 +433,95 @@ export class FoxySubscriptions extends FoxyFormElement {
     return row;
   }
 
+  /** The row that holds `element`, and what it shows. */
+  #rowOf(element: HTMLElement): {
+    row: HTMLElement | null;
+    entry: Entry | undefined;
+  } {
+    const rows = this.field<HTMLElement>("rows");
+    let row: HTMLElement | null = element;
+    while (row && row.parentElement !== rows) row = row.parentElement;
+    return { row, entry: row ? this.#entries.get(row) : undefined };
+  }
+
+  /**
+   * Opens a hosted page with a link fetched now, which opens the subscription
+   * for the signed-in customer without asking for their email. Only a plain
+   * click is handled; any other keeps the link's own `href`, which is also
+   * used when the fresh link cannot be had. A link with a `target` opens its
+   * window during the click, so that popup blockers allow it.
+   */
+  #follow(event: MouseEvent, link: HTMLAnchorElement): void {
+    if (!isPlainClick(event) || link.hasAttribute("download")) return;
+    const name = link.getAttribute("data-foxy-field") as Hosted;
+    const fallback = link.href;
+    const { entry } = this.#rowOf(link);
+    const target = link.target.trim().toLowerCase();
+    // These targets name the current page or its frames: left as they are.
+    if (!entry?.id || target === "_top" || target === "_parent") return;
+    if (this.#following) {
+      event.preventDefault();
+      return;
+    }
+    let opened: Window | null = null;
+    if (target && target !== "_self") {
+      opened = window.open("", link.target);
+      if (!opened) return;
+      opened.opener = null;
+    }
+    event.preventDefault();
+    this.#following = true;
+    const connection = this.connectionSignal;
+    void this.#directUrl(entry, name)
+      .then((url) => url ?? fallback)
+      .finally(() => {
+        this.#following = false;
+      })
+      .then((url) => {
+        if (opened) {
+          if (!opened.closed) opened.location.href = url;
+        } else if (!connection.aborted) {
+          // A page that removed the list meanwhile has moved on.
+          location.assign(url);
+        }
+      });
+  }
+
+  /**
+   * The subscription's link to `name` that opens it straight away, fetched
+   * now. Null when the session changed, the request fails or takes too long,
+   * the element is disconnected, or the response has no such link.
+   */
+  async #directUrl(entry: Entry, name: Hosted): Promise<string | null> {
+    const connection = this.connectionSignal;
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    const timer = setTimeout(stop, LINK_TIMEOUT_MS);
+    connection.addEventListener("abort", stop, { once: true });
+    try {
+      if (connection.aborted || !entry.id) return null;
+      if ((await this.client.sessionKey()) !== this.#key) return null;
+      if (controller.signal.aborted) return null;
+      const fresh = await this.client.get<Subscription>(
+        `/subscriptions/${encodeURIComponent(entry.id)}`,
+        { fresh: true, signal: controller.signal },
+      );
+      if (controller.signal.aborted || !fresh || typeof fresh !== "object") {
+        return null;
+      }
+      return hostedUrl(fresh, name, true);
+    } catch {
+      // The link on the page still works: it is used instead.
+      return null;
+    } finally {
+      clearTimeout(timer);
+      connection.removeEventListener("abort", stop);
+    }
+  }
+
   /** Opens the form of the button's row, or closes it when it is open. */
   async #toggle(button: HTMLElement): Promise<void> {
-    const rows = this.field<HTMLElement>("rows");
-    let row: HTMLElement | null = button;
-    while (row && row.parentElement !== rows) row = row.parentElement;
-    const entry = row ? this.#entries.get(row) : undefined;
+    const { row, entry } = this.#rowOf(button);
     const run = this.#runSignal;
     if (!row || !entry?.id || !run || run.aborted || this.flow) return;
     if (this.#edit?.row === row) {
