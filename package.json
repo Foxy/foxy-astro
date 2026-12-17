@@ -38,6 +38,38 @@
   "publishConfig": {
     "access": "public"
   },
+  "release": {
+    "branches": [
+      "main"
+    ],
+    "plugins": [
+      [
+        "@semantic-release/commit-analyzer",
+        {
+          "preset": "conventionalcommits",
+          "releaseRules": [
+            {
+              "breaking": true,
+              "release": "minor"
+            }
+          ]
+        }
+      ],
+      [
+        "@semantic-release/release-notes-generator",
+        {
+          "preset": "conventionalcommits"
+        }
+      ],
+      "@semantic-release/npm",
+      [
+        "@semantic-release/github",
+        {
+          "successComment": false
+        }
+      ]
+    ]
+  },
   "scripts": {
     "check": "astro check",
     "format": "prettier --write .",
@@ -56,9 +88,11 @@
     "@foxy.io/sdk": "^1.19.3",
     "@types/node": "^22.20.7",
     "astro": "^7.4.14",
+    "conventional-changelog-conventionalcommits": "^10.4.1",
     "happy-dom": "^21.0.4",
     "prettier": "^3.10.1",
     "prettier-plugin-astro": "^1.1.2",
+    "semantic-release": "^26.0.2",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
   }

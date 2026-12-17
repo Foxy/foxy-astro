@@ -1,0 +1,41 @@
+name: Release
+on:
+  push:
+    branches:
+      - main
+permissions:
+  contents: read
+# Two pushes to main in quick succession release one after the other, never at the same time.
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  release:
+    name: Release on GitHub and npm
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # push the version tag and create the GitHub release
+      issues: write # open an issue when a release fails, and close it after the next success
+      id-token: write # lets semantic-release publish through npm trusted publishing once it's set up
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # Keep the write token out of .git/config while dependencies install; semantic-release reads GITHUB_TOKEN from env.
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Install dependencies
+        run: npm ci
+      # The package ships its source, so there is no build. Run the same checks as pull requests
+      # before anything is tagged or published.
+      - name: Test and type-check
+        run: npm test && npm run check
+      - name: Run semantic release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npx semantic-release

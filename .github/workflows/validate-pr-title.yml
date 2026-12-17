@@ -1,0 +1,15 @@
+name: PR Title Validation
+on:
+  pull_request:
+    types: ["opened", "edited", "reopened", "synchronize"]
+permissions:
+  contents: read
+jobs:
+  # A squash merge uses the pull request title as the commit message, and semantic-release reads
+  # that message to pick the next version, so the title must be a Conventional Commit.
+  validate_pr_title:
+    runs-on: ubuntu-24.04
+    name: "Validate PR title with commitizen"
+    steps:
+      # pipx installs commitizen in its own environment: the runner's system Python refuses a bare pip install (PEP 668).
+      - run: jq -r '.pull_request.title' "$GITHUB_EVENT_PATH" | pipx run --spec commitizen cz check
