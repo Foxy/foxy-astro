@@ -157,6 +157,34 @@ const isPlainClick = (event: MouseEvent) =>
   !event.shiftKey &&
   !event.altKey;
 
+/** The link a click landed on, if any. */
+function linkOf(event: MouseEvent): HTMLAnchorElement | null {
+  const target = event.target instanceof Element ? event.target : null;
+  const link = target?.closest("a[href]");
+  return link instanceof HTMLAnchorElement ? link : null;
+}
+
+/** Where a link opens: its own `target`, or else the page's default one. */
+const targetOf = (link: HTMLAnchorElement): string =>
+  (link.hasAttribute("target")
+    ? link.target
+    : (document.querySelector<HTMLBaseElement>("base[target]")?.target ?? "")
+  ).trim();
+
+const isSelf = (target: string) => !target || /^_self$/i.test(target);
+/** True for the windows that hold this page, when it is in a frame. */
+const isOuter = (target: string) => /^_(top|parent)$/i.test(target);
+
+/** True when a click on `link` takes this page somewhere else, or reloads it. */
+function leavesPage(event: MouseEvent, link: HTMLAnchorElement): boolean {
+  if (!isPlainClick(event) || link.hasAttribute("download")) return false;
+  const target = targetOf(link);
+  if (!isSelf(target) && !isOuter(target)) return false;
+  if (!/^https?:$/.test(link.protocol)) return false;
+  const [page, place] = link.href.split("#");
+  return place === undefined || page !== location.href.split("#")[0];
+}
+
 /**
  * The signed-in customer's subscriptions, active ones first. The page
  * supplies a row template and a form template; this element clones them.
@@ -175,8 +203,8 @@ export class FoxySubscriptions extends FoxyFormElement {
   #edit: Edit | null = null;
   /** Counts attempts to open a form, so only the latest one counts. */
   #opens = 0;
-  /** True while a click on a hosted link fetches its fresh URL. */
-  #following = false;
+  /** The hosted links whose fresh URL is being fetched. */
+  #waiting = new Set<HTMLAnchorElement>();
 
   override connectedCallback(): void {
     super.connectedCallback();
@@ -189,7 +217,15 @@ export class FoxySubscriptions extends FoxyFormElement {
         const target = event.target instanceof Element ? event.target : null;
         const link = target?.closest<HTMLAnchorElement>(HOSTED_SELECTOR);
         if (link && this.contains(link)) {
-          this.#follow(event, link);
+          // Decided once every other handler has run, so that one of the
+          // page's own, such as a confirmation, can still prevent the click.
+          window.addEventListener(
+            "click",
+            (last) => {
+              if (last === event) this.#follow(event, link);
+            },
+            { once: true, signal },
+          );
           return;
         }
         const edit = target?.closest<HTMLElement>('[data-foxy-field="edit"]');
@@ -409,6 +445,11 @@ export class FoxySubscriptions extends FoxyFormElement {
       if (!formatted) total.hidden = true;
     }
 
+    // Foxy's cart script opens the store's cart links in its sidecart. These
+    // open the full page, the only place that can ask for the email.
+    for (const name of Object.keys(HOSTED)) {
+      slot(name)?.setAttribute("data-fc-sidecart-bypass", "");
+    }
     setLink(
       slot("billing"),
       hostedUrl(subscription, "billing", false),
@@ -448,59 +489,104 @@ export class FoxySubscriptions extends FoxyFormElement {
    * Opens a hosted page with a link fetched now, which opens the subscription
    * for the signed-in customer without asking for their email. Only a plain
    * click is handled; any other keeps the link's own `href`, which is also
-   * used when the fresh link cannot be had. A link with a `target` opens its
+   * used when the fresh link cannot be had. A link with a target opens its
    * window during the click, so that popup blockers allow it.
    */
   #follow(event: MouseEvent, link: HTMLAnchorElement): void {
     if (!isPlainClick(event) || link.hasAttribute("download")) return;
     const name = link.getAttribute("data-foxy-field") as Hosted;
-    const fallback = link.href;
     const { entry } = this.#rowOf(link);
-    const target = link.target.trim().toLowerCase();
+    const target = targetOf(link);
     // These targets name the current page or its frames: left as they are.
-    if (!entry?.id || target === "_top" || target === "_parent") return;
-    if (this.#following) {
+    if (!entry?.id || isOuter(target)) return;
+    if (this.#waiting.has(link)) {
       event.preventDefault();
       return;
     }
     let opened: Window | null = null;
-    if (target && target !== "_self") {
-      opened = window.open("", link.target);
+    if (!isSelf(target)) {
+      opened = window.open("", target);
       if (!opened) return;
       opened.opener = null;
     }
     event.preventDefault();
-    this.#following = true;
-    const connection = this.connectionSignal;
-    void this.#directUrl(entry, name)
-      .then((url) => url ?? fallback)
-      .finally(() => {
-        this.#following = false;
-      })
-      .then((url) => {
-        if (opened) {
-          if (!opened.closed) opened.location.href = url;
-        } else if (!connection.aborted) {
-          // A page that removed the list meanwhile has moved on.
-          location.assign(url);
-        }
-      });
+    void this.#open(link, entry, name, opened);
+  }
+
+  /**
+   * Sends `opened`, or else this page, to a link fetched now or to the link's
+   * own `href`. This page stays where it is when the customer moves on or
+   * signs out first; a window that is already open gets the `href` then.
+   */
+  async #open(
+    link: HTMLAnchorElement,
+    entry: Entry,
+    name: Hosted,
+    opened: Window | null,
+  ): Promise<void> {
+    const shown = link.href;
+    // Read now: a sign-out clears it.
+    const key = this.#key;
+    const wait = new AbortController();
+    const { signal } = wait;
+    /** Ends the wait, once. Null when the customer has moved on. */
+    const settle = (url: string | null) => {
+      if (signal.aborted) return;
+      // Also stops the request and removes the listeners below.
+      wait.abort();
+      this.#waiting.delete(link);
+      link.removeAttribute("aria-busy");
+      if (!opened) {
+        if (url) location.assign(url);
+      } else if (!opened.closed) {
+        opened.location.href = url ?? shown;
+      }
+    };
+    const leave = () => settle(null);
+
+    this.#waiting.add(link);
+    link.setAttribute("aria-busy", "true");
+    this.connectionSignal.addEventListener("abort", leave, { signal });
+    window.addEventListener("pagehide", leave, { signal });
+    if (!opened) {
+      // The latest thing the customer does wins. Not every browser sends
+      // `beforeunload`, so clicks on links are watched too.
+      window.addEventListener("beforeunload", leave, { signal });
+      document.addEventListener("astro:before-preparation", leave, { signal });
+      window.addEventListener(
+        "click",
+        (event) => {
+          const next = linkOf(event);
+          if (next && next !== link && leavesPage(event, next)) leave();
+        },
+        { signal },
+      );
+    }
+    const direct = await this.#directUrl(entry, name, key, signal);
+    // Whoever uses the browser after a sign-out must not get the link.
+    if (direct && (await this.client.sessionKey()) !== key) leave();
+    else settle(direct ?? shown);
   }
 
   /**
    * The subscription's link to `name` that opens it straight away, fetched
-   * now. Null when the session changed, the request fails or takes too long,
-   * the element is disconnected, or the response has no such link.
+   * now. Null when the session is no longer the one named by `key`, when the
+   * request fails, takes too long or is no longer wanted, or when the response
+   * has no such link.
    */
-  async #directUrl(entry: Entry, name: Hosted): Promise<string | null> {
-    const connection = this.connectionSignal;
+  async #directUrl(
+    entry: Entry,
+    name: Hosted,
+    key: string | null,
+    unwanted: AbortSignal,
+  ): Promise<string | null> {
     const controller = new AbortController();
     const stop = () => controller.abort();
     const timer = setTimeout(stop, LINK_TIMEOUT_MS);
-    connection.addEventListener("abort", stop, { once: true });
+    unwanted.addEventListener("abort", stop, { once: true });
     try {
-      if (connection.aborted || !entry.id) return null;
-      if ((await this.client.sessionKey()) !== this.#key) return null;
+      if (!key || !entry.id) return null;
+      if ((await this.client.sessionKey()) !== key) return null;
       if (controller.signal.aborted) return null;
       const fresh = await this.client.get<Subscription>(
         `/subscriptions/${encodeURIComponent(entry.id)}`,
@@ -515,7 +601,7 @@ export class FoxySubscriptions extends FoxyFormElement {
       return null;
     } finally {
       clearTimeout(timer);
-      connection.removeEventListener("abort", stop);
+      unwanted.removeEventListener("abort", stop);
     }
   }
 

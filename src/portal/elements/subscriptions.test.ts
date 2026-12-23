@@ -751,11 +751,19 @@ describe("foxy-astro-subscriptions: hosted links for the signed-in customer", ()
   /** Whether each click reached the document with its default prevented. */
   let prevented: boolean[];
 
-  /** Records each click, then stops the test browser from following it. */
-  const record = (event: Event) => {
-    prevented.push(event.defaultPrevented);
-    event.preventDefault();
-  };
+  /**
+   * Records each click once every other handler has run, then stops the test
+   * browser from following it.
+   */
+  const record = () =>
+    window.addEventListener(
+      "click",
+      (event) => {
+        prevented.push(event.defaultPrevented);
+        event.preventDefault();
+      },
+      { once: true },
+    );
 
   beforeEach(() => {
     assign = vi.fn<(url: string | URL) => void>();
@@ -790,6 +798,32 @@ describe("foxy-astro-subscriptions: hosted links for the signed-in customer", ()
     await vi.waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
     return String(assign.mock.calls[0][0]);
   };
+
+  /** Holds the answers to single subscriptions until the returned call. */
+  function hold() {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const listed = respond;
+    respond = async (url, init) => {
+      if (idOf(url).startsWith("/subscriptions/")) await gate;
+      return listed(url, init);
+    };
+    return release;
+  }
+
+  const requested = (times = 1) =>
+    vi.waitFor(() => expect(oneGets().length).toBe(times));
+
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  /** Adds a link of the page's own, outside the list. */
+  function pageLink(href: string, target = "") {
+    const link = document.createElement("a");
+    link.href = href;
+    if (target) link.target = target;
+    document.body.append(link);
+    return link;
+  }
 
   it("keeps today's links in the page, so other clicks and copies still work", async () => {
     subscriptions = [withAccess(1)];
@@ -905,6 +939,239 @@ describe("foxy-astro-subscriptions: hosted links for the signed-in customer", ()
     expect(oneGets()).toEqual([]);
   });
 
+  it("stays on the page when another customer signs in while the link loads", async () => {
+    subscriptions = [withAccess(1)];
+    const release = hold();
+    const element = await mountSignedIn();
+    const link = fieldOf(rows(element)[0], "billing")!;
+    click(link);
+    await requested();
+    signedInSession("someone-else");
+    release();
+    await vi.waitFor(() => expect(link.hasAttribute("aria-busy")).toBe(false));
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("stays on the page when the customer signs out here while the link loads", async () => {
+    subscriptions = [withAccess(1)];
+    const release = hold();
+    const element = await mountSignedIn();
+    const link = fieldOf(rows(element)[0], "cancel")!;
+    click(link);
+    await requested();
+    await getClient({ base }).signOut();
+    await vi.waitFor(() => expect(rows(element)).toHaveLength(0));
+    release();
+    await vi.waitFor(() => expect(link.hasAttribute("aria-busy")).toBe(false));
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  /** Holds the answer to the sign-out request until the returned call. */
+  function holdSignOut() {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const answer = respond;
+    respond = async (url, init) => {
+      if (init?.method === "DELETE") await gate;
+      return answer(url, init);
+    };
+    return release;
+  }
+
+  it("never opens the fresh link for a click while a sign-out is in progress", async () => {
+    subscriptions = [withAccess(1)];
+    const release = holdSignOut();
+    const element = await mountSignedIn();
+    const signingOut = getClient({ base }).signOut();
+    click(fieldOf(rows(element)[0], "billing")!);
+    expect(await navigated()).toBe(
+      "https://shop.example.com/cart?sub_token=tok1",
+    );
+    expect(oneGets()).toEqual([]);
+    release();
+    await signingOut;
+  });
+
+  it("stays on the page when a sign-out starts while the link loads", async () => {
+    subscriptions = [withAccess(1)];
+    const releaseLink = hold();
+    const releaseSignOut = holdSignOut();
+    const element = await mountSignedIn();
+    const link = fieldOf(rows(element)[0], "billing")!;
+    click(link);
+    await requested();
+    const signingOut = getClient({ base }).signOut();
+    releaseLink();
+    await vi.waitFor(() => expect(link.hasAttribute("aria-busy")).toBe(false));
+    expect(assign).not.toHaveBeenCalled();
+    releaseSignOut();
+    await signingOut;
+  });
+
+  it("uses today's link when the store has ended the session", async () => {
+    subscriptions = [withAccess(1)];
+    const element = await mountSignedIn();
+    respond = () => json({}, 401);
+    click(fieldOf(rows(element)[0], "billing")!);
+    expect(await navigated()).toBe(
+      "https://shop.example.com/cart?sub_token=tok1",
+    );
+  });
+
+  it("uses today's link when the fresh one takes over 10 seconds", async () => {
+    subscriptions = [withAccess(1)];
+    const element = await mountSignedIn();
+    let started!: () => void;
+    const request = new Promise<void>((resolve) => (started = resolve));
+    respond = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("x", "AbortError")),
+        );
+        started();
+      });
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout"],
+      now: NOW,
+    });
+    click(fieldOf(rows(element)[0], "billing")!);
+    await request;
+    await vi.advanceTimersByTimeAsync(9_900);
+    expect(assign).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(assign.mock.calls).toEqual([
+      ["https://shop.example.com/cart?sub_token=tok1"],
+    ]);
+  });
+
+  it("marks the link busy while its fresh URL loads", async () => {
+    subscriptions = [withAccess(1)];
+    const release = hold();
+    const element = await mountSignedIn();
+    const link = fieldOf(rows(element)[0], "billing")!;
+    expect(link.hasAttribute("aria-busy")).toBe(false);
+    click(link);
+    expect(link.getAttribute("aria-busy")).toBe("true");
+    release();
+    await navigated();
+    expect(link.hasAttribute("aria-busy")).toBe(false);
+  });
+
+  it("follows the last link clicked when another one is still loading", async () => {
+    subscriptions = [withAccess(1), withAccess(2)];
+    const release = hold();
+    const element = await mountSignedIn();
+    const first = fieldOf(rows(element)[0], "cancel")!;
+    click(first);
+    await requested();
+    click(fieldOf(rows(element)[1], "billing")!);
+    await requested(2);
+    expect(first.hasAttribute("aria-busy")).toBe(false);
+    release();
+    expect(await navigated()).toBe(
+      "https://shop.example.com/cart?sub_access=a2",
+    );
+    await settled();
+    expect(assign).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [
+      "clicks another link",
+      () => click(pageLink("https://shop.example.com/home")),
+    ],
+    [
+      "clicks a link for the top window",
+      () => click(pageLink("https://shop.example.com/home", "_top")),
+    ],
+    ["reloads the page with a link", () => click(pageLink(location.href))],
+    [
+      "leaves the page another way",
+      () => window.dispatchEvent(new Event("beforeunload")),
+    ],
+    ["has left the page", () => window.dispatchEvent(new Event("pagehide"))],
+    [
+      "moves on through Astro's client router",
+      () => document.dispatchEvent(new Event("astro:before-preparation")),
+    ],
+  ])("does not navigate when the customer %s meanwhile", async (_name, act) => {
+    subscriptions = [withAccess(1)];
+    const release = hold();
+    const element = await mountSignedIn();
+    const link = fieldOf(rows(element)[0], "cancel")!;
+    click(link);
+    await requested();
+    act();
+    release();
+    await settled();
+    expect(assign).not.toHaveBeenCalled();
+    expect(link.hasAttribute("aria-busy")).toBe(false);
+  });
+
+  it.each([
+    ["to a place on this page", () => pageLink("#top")],
+    [
+      "that opens another window",
+      () => pageLink("https://shop.example.com/help", "_blank"),
+    ],
+    ["to an email address", () => pageLink("mailto:help@example.com")],
+  ])("still navigates after a click on a link %s", async (_name, make) => {
+    subscriptions = [withAccess(1)];
+    const release = hold();
+    const element = await mountSignedIn();
+    click(fieldOf(rows(element)[0], "billing")!);
+    await requested();
+    click(make());
+    release();
+    expect(await navigated()).toBe(
+      "https://shop.example.com/cart?sub_access=a1",
+    );
+  });
+
+  it("opens the fresh link on a page with Foxy's cart script", async () => {
+    // The script prevents clicks on the store's cart links, to open them in
+    // its sidecart, except on links with this attribute.
+    const sidecart = (event: Event) => {
+      const link = (event.target as Element).closest('a[href*="/cart"]');
+      if (link && !link.hasAttribute("data-fc-sidecart-bypass")) {
+        event.preventDefault();
+      }
+    };
+    document.body.addEventListener("click", sidecart);
+    try {
+      subscriptions = [withAccess(1)];
+      const element = await mountSignedIn();
+      for (const [name, times] of [
+        ["billing", 1],
+        ["cancel", 2],
+        ["modify", 3],
+      ] as const) {
+        click(fieldOf(rows(element)[0], name)!);
+        await vi.waitFor(() => expect(assign).toHaveBeenCalledTimes(times));
+        expect(String(assign.mock.calls[times - 1][0])).toContain(
+          "sub_access=a1",
+        );
+      }
+    } finally {
+      document.body.removeEventListener("click", sidecart);
+    }
+  });
+
+  it("lets a handler of the page prevent the click", async () => {
+    subscriptions = [withAccess(1)];
+    const element = await mountSignedIn();
+    const refuse = (event: Event) => event.preventDefault();
+    document.addEventListener("click", refuse);
+    try {
+      click(fieldOf(rows(element)[0], "cancel")!);
+    } finally {
+      document.removeEventListener("click", refuse);
+    }
+    await settled();
+    expect(oneGets()).toEqual([]);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["Ctrl", { ctrlKey: true }],
     ["Cmd", { metaKey: true }],
@@ -1018,6 +1285,85 @@ describe("foxy-astro-subscriptions: hosted links for the signed-in customer", ()
           "https://shop.example.com/cart?sub_token=tok1",
         ),
       );
+    });
+
+    it("sends the window to today's link when this page is left first", async () => {
+      subscriptions = [withAccess(1)];
+      const popup = fakeWindow();
+      vi.spyOn(window, "open").mockImplementation(
+        () => popup as unknown as Window,
+      );
+      hold();
+      const element = await mountSignedIn({}, { default: TARGET_ROW });
+      click(fieldOf(rows(element)[0], "billing")!);
+      await requested();
+      window.dispatchEvent(new Event("pagehide"));
+      expect(popup.location.href).toBe(
+        "https://shop.example.com/cart?sub_token=tok1",
+      );
+    });
+
+    it("never sends the window to the fresh link when the customer signs out first", async () => {
+      subscriptions = [withAccess(1)];
+      const popup = fakeWindow();
+      vi.spyOn(window, "open").mockImplementation(
+        () => popup as unknown as Window,
+      );
+      const release = hold();
+      const element = await mountSignedIn({}, { default: TARGET_ROW });
+      click(fieldOf(rows(element)[0], "billing")!);
+      await requested();
+      await getClient({ base }).signOut();
+      release();
+      await vi.waitFor(() =>
+        expect(popup.location.href).toBe(
+          "https://shop.example.com/cart?sub_token=tok1",
+        ),
+      );
+    });
+
+    it("fills each window when two links are clicked", async () => {
+      subscriptions = [withAccess(1), withAccess(2)];
+      const popups = [fakeWindow(), fakeWindow()];
+      let next = 0;
+      vi.spyOn(window, "open").mockImplementation(
+        () => popups[next++] as unknown as Window,
+      );
+      const release = hold();
+      const element = await mountSignedIn({}, { default: TARGET_ROW });
+      click(fieldOf(rows(element)[0], "billing")!);
+      click(fieldOf(rows(element)[1], "billing")!);
+      release();
+      await vi.waitFor(() =>
+        expect(popups.map((popup) => popup.location.href)).toEqual([
+          "https://shop.example.com/cart?sub_access=a1",
+          "https://shop.example.com/cart?sub_access=a2",
+        ]),
+      );
+    });
+
+    it("follows the page's default target when the link has none", async () => {
+      subscriptions = [withAccess(1)];
+      const popup = fakeWindow();
+      const open = vi
+        .spyOn(window, "open")
+        .mockImplementation(() => popup as unknown as Window);
+      const defaults = document.createElement("base");
+      defaults.target = "_blank";
+      document.head.append(defaults);
+      try {
+        const element = await mountSignedIn();
+        click(fieldOf(rows(element)[0], "billing")!);
+        expect(open).toHaveBeenCalledWith("", "_blank");
+        await vi.waitFor(() =>
+          expect(popup.location.href).toBe(
+            "https://shop.example.com/cart?sub_access=a1",
+          ),
+        );
+        expect(assign).not.toHaveBeenCalled();
+      } finally {
+        defaults.remove();
+      }
     });
 
     it("leaves the click to the browser when the window cannot be opened", async () => {

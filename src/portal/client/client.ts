@@ -286,14 +286,16 @@ class Client implements PortalClient {
       this.#clearCache();
       return;
     }
+    // Cleared before the server answers, so that nothing uses the session
+    // while the sign-out is in progress.
+    this.#store.clear();
+    this.#clearCache();
+    this.#endedToken = token;
     try {
       await this.#send("DELETE", this.#url("/authenticate"), { token });
     } catch {
       // The local session is cleared either way.
     }
-    this.#store.clear();
-    this.#clearCache();
-    this.#endedToken = token;
     emit("foxy:signout");
   }
 

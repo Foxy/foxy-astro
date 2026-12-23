@@ -755,6 +755,23 @@ describe("signOut", () => {
     expect(eventsNamed("foxy:signout")).toHaveLength(1);
   });
 
+  it("is signed out while the server answers", async () => {
+    signedIn();
+    let answer!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () => new Promise<Response>((resolve) => (answer = resolve)),
+    );
+    const api = client();
+    const signingOut = api.signOut();
+    tick();
+    expect(api.isSignedIn()).toBe(false);
+    expect(await api.sessionKey()).toBeNull();
+    expect(eventsNamed("foxy:signout")).toHaveLength(0);
+    answer(new Response(null, { status: 200 }));
+    await signingOut;
+    expect(eventsNamed("foxy:signout")).toHaveLength(1);
+  });
+
   it.each([
     ["throws", () => Promise.reject(new TypeError("Failed to fetch"))],
     ["fails", () => Promise.resolve(apiError(500, "x"))],
