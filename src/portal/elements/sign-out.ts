@@ -37,6 +37,8 @@ export class FoxySignOut extends FoxyElement {
       this.#pending = false;
       if (button) button.disabled = false;
     }
+    // Someone may have signed in while the server was answering.
+    if (this.client.isSignedIn()) return;
     const target = this.#redirectUrl();
     if (target) navigate(target);
   }

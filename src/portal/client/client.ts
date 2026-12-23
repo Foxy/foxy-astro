@@ -169,6 +169,9 @@ interface CallOptions {
   signal?: AbortSignal;
 }
 
+/** How long a sign-out waits for the server before the page is told. */
+const SIGN_OUT_WAIT_MS = 10_000;
+
 class Client implements PortalClient {
   readonly base: string;
   readonly #origin: string;
@@ -183,6 +186,10 @@ class Client implements PortalClient {
   /** Token whose end has already been announced with `foxy:signout`. */
   #endedToken: string | null = null;
   #settings: Promise<PortalSettings> | null = null;
+  /** The sign-out the server has not answered yet. */
+  #signingOut: Promise<void> | null = null;
+  /** How many times this page has signed in. */
+  #signIns = 0;
   #reachedApi = false;
   #warned = false;
 
@@ -275,26 +282,53 @@ class Client implements PortalClient {
 
     this.#clearCache();
     this.#cacheOwner = session_token;
+    this.#signIns++;
     emit("foxy:signin", { forcePasswordReset });
     return { forcePasswordReset };
   }
 
-  async signOut(): Promise<void> {
+  signOut(): Promise<void> {
     const token = this.#store.read()?.sessionToken;
     if (!token) {
       this.#store.clear();
       this.#clearCache();
-      return;
+      // Another call may still be telling the server: wait for that one.
+      return this.#signingOut ?? Promise.resolve();
     }
-    try {
-      await this.#send("DELETE", this.#url("/authenticate"), { token });
-    } catch {
-      // The local session is cleared either way.
-    }
+    const signingOut = this.#endSession(token);
+    this.#signingOut = signingOut;
+    void signingOut.finally(() => {
+      if (this.#signingOut === signingOut) this.#signingOut = null;
+    });
+    return signingOut;
+  }
+
+  async #endSession(token: string): Promise<void> {
+    // Cleared before the server answers, so that nothing uses the session
+    // while the sign-out is in progress.
     this.#store.clear();
     this.#clearCache();
     this.#endedToken = token;
-    emit("foxy:signout");
+    const signIns = this.#signIns;
+    // `keepalive` lets the request finish when the page is left: without it
+    // the server would never hear of the sign-out.
+    const sent = this.#send("DELETE", this.#url("/authenticate"), {
+      token,
+      keepalive: true,
+    }).catch(() => {
+      // The local session is cleared either way.
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      sent,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, SIGN_OUT_WAIT_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+    // Someone may have signed in on this page while the server was answering.
+    // A sign-in in another tab does not count: this page still has to be told.
+    if (this.#signIns === signIns) emit("foxy:signout");
   }
 
   async signUp(input: {
@@ -421,7 +455,12 @@ class Client implements PortalClient {
   async #send(
     method: string,
     url: string,
-    options: { body?: unknown; token?: string; signal?: AbortSignal },
+    options: {
+      body?: unknown;
+      token?: string;
+      signal?: AbortSignal;
+      keepalive?: boolean;
+    },
   ): Promise<Response> {
     const headers: Record<string, string> = { "FOXY-API-VERSION": "1" };
     if (options.token) headers.Authorization = `Bearer ${options.token}`;
@@ -436,6 +475,7 @@ class Client implements PortalClient {
         credentials: "omit",
         redirect: "error",
         signal: options.signal,
+        keepalive: options.keepalive,
       });
       this.#reachedApi = true;
       return response;

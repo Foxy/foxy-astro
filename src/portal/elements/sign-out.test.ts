@@ -183,6 +183,24 @@ describe("foxy-astro-sign-out", () => {
     return assign;
   }
 
+  it("stays when someone has signed in again before the server answered", async () => {
+    signIn();
+    const assign = vi.fn();
+    vi.spyOn(window, "location", "get").mockReturnValue({
+      href: "https://shop.example.com/account",
+      assign,
+    } as unknown as Location);
+    const element = mount({ redirect: "/goodbye" });
+    const button = element.querySelector("button")!;
+    button.click();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    signIn();
+    finish();
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it("does not navigate to another site by default", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const assign = await signOutWith({ redirect: "https://evil.test/bye" });
