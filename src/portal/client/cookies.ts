@@ -41,6 +41,30 @@ function setCookie(
   doc.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}; ${attributes}`;
 }
 
+/** The names of the session cookies the browser holds for this page, repeated for each copy. */
+function sessionCookieNames(doc: Document): string[] {
+  return doc.cookie
+    .split(";")
+    .map((pair) => pair.split("=")[0].trim())
+    .filter((name) => ALL_NAMES.includes(name));
+}
+
+/**
+ * Expires the session cookies on every parent domain, such as `example.com` for
+ * `www.example.com`. The browser sends a parent's cookies here too, and an older copy comes
+ * first in Chrome, so it would win over the session this site writes. The browser ignores the
+ * write for a domain that cannot hold cookies, such as `co.uk`.
+ */
+function clearParentDomains(doc: Document): void {
+  const hostname = doc.location.hostname;
+  if (isHostOnly(hostname)) return;
+  const labels = hostname.split(".");
+  for (let i = 1; i < labels.length - 1; i++) {
+    const attributes = cookieAttributes(labels.slice(i).join("."), 0);
+    for (const name of ALL_NAMES) setCookie(doc, name, "", attributes);
+  }
+}
+
 /**
  * The cookies by name. When a name appears more than once, such as a copy set by another
  * subdomain, the first one wins, as on the server, so the browser and the members middleware
@@ -85,7 +109,10 @@ export function readSession(
   return session;
 }
 
-/** Writes all session cookies. Cookie lifetime is capped at one day. */
+/**
+ * Writes all session cookies, replacing a parent domain's copies. Cookie lifetime is capped at
+ * one day.
+ */
 export function writeSession(
   session: Session,
   doc: Document = document,
@@ -103,9 +130,11 @@ export function writeSession(
   } else {
     setCookie(doc, SSO, session.sso, attributes);
   }
+  const names = sessionCookieNames(doc);
+  if (new Set(names).size < names.length) clearParentDomains(doc);
 }
 
-/** Removes every session cookie, including a host-only duplicate. */
+/** Removes every session cookie, including a host-only duplicate and a parent domain's copies. */
 export function clearSession(doc: Document = document): void {
   const hostname = doc.location.hostname;
   const withDomain = cookieAttributes(hostname, 0);
@@ -114,4 +143,5 @@ export function clearSession(doc: Document = document): void {
     setCookie(doc, name, "", withDomain);
     setCookie(doc, name, "", hostOnly);
   }
+  if (sessionCookieNames(doc).length > 0) clearParentDomains(doc);
 }

@@ -49,7 +49,7 @@ Store requirements:
 - Every component takes `storage` (`"cookie"` by default, or `"local"`), `labels` and `class`.
 - `unstyled` turns off the default styles of `SignInForm`, `SignUpForm` and `PaymentMethod`. On `Show` and `SignOutButton` it only passes `unstyled` on to components inside them. The headless components have no default styles to turn off.
 - The session cookies are readable by JavaScript. This is by design, as in Foxy's own portal. A cross-site scripting hole on your site would expose the session, so set a Content Security Policy. Every component calls the Customer API on your store's domain, so the policy needs `connect-src https://<your store domain>`. SignUpForm and PaymentMethod need more (see below).
-- The session cookies are set for your site's hostname (`Domain=<hostname>`, `Secure`, `SameSite=Lax`), so the browser also sends them to its subdomains. On `localhost` and IP addresses they are host-only.
+- The session cookies are set for your site's hostname (`Domain=<hostname>`, `Secure`, `SameSite=Lax`), so the browser also sends them to its subdomains. Signing in or out also removes session cookies set for a parent domain, such as `example.com` for `www.example.com`, because the browser could read those instead: a customer signed in to a portal there is signed out of it. On `localhost` and IP addresses they are host-only.
 
 ## Headless components
 

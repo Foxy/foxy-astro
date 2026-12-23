@@ -96,6 +96,7 @@ function wipeCookies() {
     if (name) {
       document.cookie = `${name}=; Path=/; Max-Age=0`;
       document.cookie = `${name}=; Path=/; Max-Age=0; Domain=shop.example.com`;
+      document.cookie = `${name}=; Path=/; Max-Age=0; Domain=example.com`;
     }
   }
   tick();

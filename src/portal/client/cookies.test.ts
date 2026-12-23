@@ -127,6 +127,20 @@ describe("session cookies", () => {
     });
   });
 
+  it("replaces and clears an older copy set by the parent domain", () => {
+    document.cookie = "fx.customer=old; Path=/; Domain=example.com";
+    expect(document.cookie).toContain("fx.customer=old");
+    tick();
+    writeSession(session, document, NOW);
+    tick();
+    expect(readSession(document, NOW)).toEqual(session);
+
+    document.cookie = "fx.customer=old; Path=/; Domain=example.com";
+    clearSession(document);
+    tick();
+    expect(document.cookie).not.toContain("fx.customer");
+  });
+
   it("clearSession removes all five cookies and keeps unrelated ones", () => {
     document.cookie = "other=1; Path=/";
     writeSession(session, document, NOW);
@@ -139,12 +153,12 @@ describe("session cookies", () => {
 });
 
 describe("cookie strings written", () => {
-  function fakeDocument(hostname: string) {
+  function fakeDocument(hostname: string, held = "") {
     const writes: string[] = [];
     const doc = {
       location: { hostname },
       get cookie() {
-        return "";
+        return held;
       },
       set cookie(value: string) {
         writes.push(value);
@@ -180,6 +194,25 @@ describe("cookie strings written", () => {
     expect(writes.some((w) => w.includes("Domain="))).toBe(false);
     const ssoWrite = writes.find((w) => w.startsWith("fx.customer.sso="));
     expect(ssoWrite).toContain("Max-Age=0");
+  });
+
+  it("expires each name on every parent domain when a copy is left", () => {
+    for (const act of [
+      (doc: Document) => writeSession(session, doc, NOW),
+      (doc: Document) => clearSession(doc),
+    ]) {
+      const { doc, writes } = fakeDocument(
+        "a.shop.example.com",
+        "fx.customer=old; fx.customer=new",
+      );
+      act(doc);
+      for (const domain of ["shop.example.com", "example.com"]) {
+        const own = writes.filter((w) => w.includes(`; Domain=${domain};`));
+        expect(own).toHaveLength(5);
+        expect(own.every((w) => w.includes("Max-Age=0"))).toBe(true);
+      }
+      expect(writes.some((w) => w.includes("Domain=com;"))).toBe(false);
+    }
   });
 
   it("clearSession expires each name with and without Domain", () => {
