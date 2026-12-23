@@ -103,8 +103,8 @@ export interface MembersOptions {
 export interface FoxyLocals {
   /**
    * The signed-in customer, or null when signed out or the Customer API could not be read.
-   * Always null on paths no rule covers: the middleware checks the customer only for those. Use
-   * `getCustomer` in such a page.
+   * Null on a request to a path no rule covers: the middleware checks the customer only for the
+   * others. Use `getCustomer` in such a page.
    */
   customer: {
     id: number;
@@ -165,8 +165,11 @@ export function createMembersMiddleware(
   const config = resolveOptions(options);
 
   return async (context, next) => {
-    const locals = emptyLocals();
-    setLocals(context, locals);
+    // An earlier run for this request, before a rewrite or in another `foxyMembers`, may have
+    // loaded the customer: only a run with a rule to check replaces that.
+    if (!(context.locals as { foxy?: FoxyLocals }).foxy) {
+      setLocals(context, emptyLocals());
+    }
 
     // Rules are checked against every form a router may serve: forms of
     // Astro's decoded `context.url` and of the raw request path, including
@@ -196,9 +199,16 @@ export function createMembersMiddleware(
     }
 
     // A path no rule covers costs no Customer API call: otherwise any cookie value, valid or not,
-    // would trigger one per request. Such a page can call `getCustomer` itself.
-    if (rules.length === 0) return next();
+    // would trigger one per request. Such a page can call `getCustomer` itself, also in a component
+    // that renders once the headers are sent, so with a session cookie the response is kept out of
+    // shared caches here.
+    if (rules.length === 0) {
+      const response = await next();
+      return readToken(context) ? keepPrivate(response) : response;
+    }
 
+    const locals = emptyLocals();
+    setLocals(context, locals);
     const token = await loadCustomer(context, config.api, locals);
     const verdict = await decideAll(token, rules, config.api, locals);
     if (verdict !== "allow") return respond(context, config, verdict);
@@ -210,8 +220,9 @@ export function createMembersMiddleware(
  * The signed-in customer, or null when signed out, when the session is no
  * longer valid, or when the Customer API cannot be read. For pages the
  * middleware does not cover; shares its cache. When it returns a customer in
- * a page, it marks the response `private, no-store` (see `isPrivateEnough`
- * for the page values that stay).
+ * a page's own frontmatter, it marks the response `private, no-store` (see
+ * `isPrivateEnough` for the page values that stay). In a component it is too
+ * late to set the header: the middleware does it, or else the page must.
  */
 export async function getCustomer(
   context: APIContext,

@@ -602,7 +602,7 @@ describe("foxyMembers", () => {
     );
     expect(next).toHaveBeenCalledTimes(1);
     expect(ctx.locals.foxy?.customer).toBeNull();
-    expect(response.headers.get("Cache-Control")).toBeNull();
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
   });
 
   it("sets empty locals and skips the API without a session", async () => {
@@ -628,6 +628,14 @@ describe("foxyMembers", () => {
       await run(MEMBERS, context("/about", `fx.customer=random-${i}`));
     }
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the customer an earlier run loaded when no rule of this run matches", async () => {
+    const ctx = context("/members", signedIn);
+    await run(MEMBERS, ctx);
+    // A second foxyMembers for other paths, or a rewrite to an uncovered path.
+    await run([{ paths: ["/pro/*"] }], ctx);
+    expect(ctx.locals.foxy?.customer?.email).toBe("member@example.com");
   });
 
   describe("path handling", () => {
@@ -1397,10 +1405,24 @@ describe("foxyMembers", () => {
   });
 
   describe("Cache-Control on other pages", () => {
-    it("leaves the page's value alone, even with a session cookie", async () => {
+    it.each([
+      [undefined, "private, no-store"],
+      ["public, max-age=600", "private, no-store"],
+      ["private, max-age=60", "private, max-age=60"],
+    ])("with a session cookie, turns %s into %s", async (value, expected) => {
       const { response } = await run(
         MEMBERS,
         context("/about", signedIn),
+        page(value ? { "Cache-Control": value } : {}),
+      );
+      expect(response.headers.get("Cache-Control")).toBe(expected);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("leaves the page's value alone without a session cookie", async () => {
+      const { response } = await run(
+        MEMBERS,
+        context("/about"),
         page({ "Cache-Control": "public, max-age=600" }),
       );
       expect(response.headers.get("Cache-Control")).toBe("public, max-age=600");
