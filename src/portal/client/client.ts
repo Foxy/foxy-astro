@@ -188,6 +188,8 @@ class Client implements PortalClient {
   #settings: Promise<PortalSettings> | null = null;
   /** The sign-out the server has not answered yet. */
   #signingOut: Promise<void> | null = null;
+  /** How many times this page has signed in. */
+  #signIns = 0;
   #reachedApi = false;
   #warned = false;
 
@@ -280,6 +282,7 @@ class Client implements PortalClient {
 
     this.#clearCache();
     this.#cacheOwner = session_token;
+    this.#signIns++;
     emit("foxy:signin", { forcePasswordReset });
     return { forcePasswordReset };
   }
@@ -306,6 +309,7 @@ class Client implements PortalClient {
     this.#store.clear();
     this.#clearCache();
     this.#endedToken = token;
+    const signIns = this.#signIns;
     // `keepalive` lets the request finish when the page is left: without it
     // the server would never hear of the sign-out.
     const sent = this.#send("DELETE", this.#url("/authenticate"), {
@@ -322,8 +326,9 @@ class Client implements PortalClient {
       }),
     ]);
     clearTimeout(timer);
-    // Someone may have signed in while the server was answering.
-    if (!this.#store.read()) emit("foxy:signout");
+    // Someone may have signed in on this page while the server was answering.
+    // A sign-in in another tab does not count: this page still has to be told.
+    if (this.#signIns === signIns) emit("foxy:signout");
   }
 
   async signUp(input: {

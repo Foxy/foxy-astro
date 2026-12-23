@@ -838,6 +838,18 @@ describe("signOut", () => {
     expect(eventsNamed("foxy:signout")).toHaveLength(0);
   });
 
+  it("announces the sign-out when only another tab has signed in again", async () => {
+    signedIn();
+    const answer = pending();
+    const api = client();
+    const signingOut = api.signOut();
+    // Another tab writes its own session to the shared storage.
+    signedIn();
+    answer();
+    await signingOut;
+    expect(eventsNamed("foxy:signout")).toHaveLength(1);
+  });
+
   it.each([
     ["throws", () => Promise.reject(new TypeError("Failed to fetch"))],
     ["fails", () => Promise.resolve(apiError(500, "x"))],

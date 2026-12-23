@@ -1125,6 +1125,28 @@ describe("foxy-astro-subscriptions: hosted links for the signed-in customer", ()
     ]);
   });
 
+  it("gives up after 10 seconds in all, also after an email link", async () => {
+    subscriptions = [withAccess(1)];
+    const element = await mountSignedIn();
+    respond = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("x", "AbortError")),
+        );
+      });
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout", "performance"],
+      now: NOW,
+    });
+    click(fieldOf(rows(element)[0], "billing")!);
+    await vi.advanceTimersByTimeAsync(6_000);
+    click(pageLink("mailto:help@example.com"));
+    await vi.advanceTimersByTimeAsync(4_200);
+    expect(assign.mock.calls).toEqual([
+      ["https://shop.example.com/cart?sub_token=tok1"],
+    ]);
+  });
+
   it("marks the link busy while its fresh URL loads", async () => {
     subscriptions = [withAccess(1)];
     const release = hold();

@@ -592,10 +592,18 @@ export class FoxySubscriptions extends FoxyFormElement {
         { capture: true, signal },
       );
     }
-    let direct = await this.#directUrl(entry, name, key, signal);
+    const deadline = performance.now() + LINK_TIMEOUT_MS;
+    const ask = () =>
+      this.#directUrl(entry, name, key, signal, deadline - performance.now());
+    let direct = await ask();
     // Some browsers cancel the request for an email or phone link.
-    if (!direct && handedOff !== null && !signal.aborted) {
-      direct = await this.#directUrl(entry, name, key, signal);
+    if (
+      !direct &&
+      handedOff !== null &&
+      !signal.aborted &&
+      performance.now() < deadline
+    ) {
+      direct = await ask();
     }
     // Whoever uses the browser after a sign-out must not get the link. The
     // session can end while its key is worked out, so it is looked at again.
@@ -618,10 +626,11 @@ export class FoxySubscriptions extends FoxyFormElement {
     name: Hosted,
     key: string | null,
     unwanted: AbortSignal,
+    timeout: number,
   ): Promise<string | null> {
     const controller = new AbortController();
     const stop = () => controller.abort();
-    const timer = setTimeout(stop, LINK_TIMEOUT_MS);
+    const timer = setTimeout(stop, timeout);
     unwanted.addEventListener("abort", stop, { once: true });
     try {
       if (!key || !entry.id) return null;
