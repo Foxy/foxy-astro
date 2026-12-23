@@ -196,7 +196,7 @@ describe("OrderHistory markup", () => {
     expect(element.getAttribute("page-size")).toBe("5");
     const template = $<HTMLTemplateElement>(element, "row");
     expect(template.tagName).toBe("TEMPLATE");
-    for (const name of ["id", "date", "total", "status", "receipt"]) {
+    for (const name of ["id", "date", "total", "status", "items", "receipt"]) {
       expect(
         template.content.querySelector(`[data-foxy-field="${name}"]`),
       ).not.toBeNull();
@@ -234,7 +234,12 @@ describe("foxy-astro-orders: listing orders", () => {
     expect(queries()).toEqual([
       {
         path: "/transactions",
-        query: { limit: "10", offset: "0", order: "transaction_date desc" },
+        query: {
+          limit: "10",
+          offset: "0",
+          order: "transaction_date desc",
+          zoom: "items",
+        },
       },
     ]);
     const list = rows(element);
@@ -251,6 +256,63 @@ describe("foxy-astro-orders: listing orders", () => {
     expect(element.hidden).toBe(false);
     expect($(element, "more").hidden).toBe(true);
     expect($(element, "empty").hidden).toBe(true);
+  });
+
+  it("lists each order's items, and hides the list for an order without any", async () => {
+    orders = [
+      order(1, {
+        _embedded: {
+          "fx:items": [
+            { name: "Workshop ticket", quantity: 2 },
+            null,
+            { name: "Mug", quantity: "1" },
+          ],
+        },
+      }),
+      order(2),
+    ];
+    const element = await mountSignedIn();
+    const [first, second] = rows(element);
+    const items = fieldOf(first, "items")!;
+    expect([...items.children].map((li) => li.tagName)).toEqual(["LI", "LI"]);
+    expect([...items.children].map((li) => li.textContent)).toEqual([
+      "2 × Workshop ticket",
+      "1 × Mug",
+    ]);
+    expect(items.hidden).toBe(false);
+    expect(fieldOf(second, "items")!.hidden).toBe(true);
+  });
+
+  it("writes item names as text, not markup", async () => {
+    orders = [
+      order(1, {
+        _embedded: {
+          "fx:items": [{ name: "<img src=x onerror=alert(1)>", quantity: 1 }],
+        },
+      }),
+    ];
+    const element = await mountSignedIn();
+    const items = fieldOf(rows(element)[0], "items")!;
+    expect(items.querySelector("img")).toBeNull();
+    expect(items.textContent).toBe("1 × <img src=x onerror=alert(1)>");
+  });
+
+  it("asks for items only when the row template shows them", async () => {
+    await mountSignedIn(
+      {},
+      { default: withRow('<li><span data-foxy-field="id"></span></li>') },
+    );
+    expect(queries()[0].query).not.toHaveProperty("zoom");
+  });
+
+  it("uses the orderItem label for each item", async () => {
+    orders = [
+      order(1, { _embedded: { "fx:items": [{ name: "Mug", quantity: 3 }] } }),
+    ];
+    const element = await mountSignedIn({
+      labels: { orderItem: "{name} (×{quantity})" },
+    });
+    expect(fieldOf(rows(element)[0], "items")!.textContent).toBe("Mug (×3)");
   });
 
   it("falls back to the id when there is no display id", async () => {
@@ -389,7 +451,12 @@ describe("foxy-astro-orders: load more", () => {
     await vi.waitFor(() => expect(rows(element).length).toBe(12));
     expect(queries()[1]).toEqual({
       path: "/transactions",
-      query: { limit: "10", offset: "10", order: "transaction_date desc" },
+      query: {
+        limit: "10",
+        offset: "10",
+        order: "transaction_date desc",
+        zoom: "items",
+      },
     });
     expect(fieldOf(rows(element)[0], "id")!.textContent).toBe("501");
     expect(fieldOf(rows(element)[11], "id")!.textContent).toBe("512");

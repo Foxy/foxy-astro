@@ -2,6 +2,7 @@ import { PortalError } from "../client/errors";
 import { FoxyElement, define } from "./base";
 import {
   count,
+  fill,
   formatDate,
   formatTotal,
   setLink,
@@ -20,6 +21,12 @@ interface Transaction {
   currency_code?: unknown;
   status?: unknown;
   _links?: { "fx:receipt"?: { href?: unknown } };
+  _embedded?: { "fx:items"?: unknown };
+}
+
+interface Item {
+  name?: unknown;
+  quantity?: unknown;
 }
 
 interface Page {
@@ -117,16 +124,25 @@ export class FoxyOrders extends FoxyElement {
   }
 
   #fetch(signal: AbortSignal): Promise<Page> {
+    const query: Record<string, string> = {
+      limit: String(this.#pageSize()),
+      offset: String(this.#offset),
+      order: "transaction_date desc",
+    };
+    // Items make each order larger, so they're asked for only when the row shows them.
+    if (this.#template()?.content.querySelector('[data-foxy-field="items"]')) {
+      query.zoom = "items";
+    }
     return this.client.get<Page>("/transactions", {
-      query: {
-        limit: String(this.#pageSize()),
-        offset: String(this.#offset),
-        order: "transaction_date desc",
-      },
+      query,
       // A cached page could disagree with the pages fetched around it.
       fresh: true,
       signal,
     });
+  }
+
+  #template(): HTMLTemplateElement | null {
+    return this.querySelector<HTMLTemplateElement>('template[data-foxy="row"]');
   }
 
   #pageSize(): number {
@@ -191,9 +207,7 @@ export class FoxyOrders extends FoxyElement {
     const list = page?._embedded?.["fx:transactions"];
     const orders = Array.isArray(list) ? (list as Transaction[]) : [];
     const rows = this.field<HTMLElement>("rows");
-    const template = this.querySelector<HTMLTemplateElement>(
-      'template[data-foxy="row"]',
-    );
+    const template = this.#template();
     if (rows && template) {
       for (const order of orders) rows.append(this.#row(template, order));
     }
@@ -235,6 +249,22 @@ export class FoxyOrders extends FoxyElement {
     const total = slot("total");
     if (total) {
       total.textContent = formatTotal(order.total_order, order.currency_code);
+    }
+
+    const items = slot("items");
+    if (items) {
+      const list = order._embedded?.["fx:items"];
+      const shown = Array.isArray(list) ? (list as Item[]) : [];
+      for (const item of shown) {
+        if (!item || typeof item !== "object") continue;
+        const li = document.createElement("li");
+        li.textContent = fill(this.labels.orderItem, {
+          quantity: text(item.quantity),
+          name: text(item.name),
+        });
+        items.append(li);
+      }
+      if (items.childElementCount === 0) items.hidden = true;
     }
 
     const status = slot("status");

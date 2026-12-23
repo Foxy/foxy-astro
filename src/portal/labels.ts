@@ -72,6 +72,7 @@ export const defaultLabels: Record<string, string> = {
   // Order history
   ordersLoadFailed: "Your orders could not be loaded. Try again.",
   viewReceipt: "View receipt",
+  orderItem: "{quantity} × {name}",
 
   // Subscriptions
   subscriptionsLoadFailed: "Your subscriptions could not be loaded. Try again.",
