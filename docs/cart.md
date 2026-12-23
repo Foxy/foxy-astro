@@ -335,6 +335,9 @@ With `productVerification` on:
 - Every product needs a `code`, each product in `childProducts` included, because each product is signed with its code. In a form, the main product's code can instead come from a fixed field, such as `<input type="hidden" name="code" value="MUG-1">`.
 - A page with a form or link fails if `FOXY_STORE_SECRET` isn't set: when you build, for prerendered pages, and when it's requested, for pages rendered on demand.
 
+> [!WARNING]
+> The components sign whatever values you give them. Never pass a value that a visitor controls, such as a URL parameter, a cookie, form input or a header, to a component's props or to a fixed field in its slot. On a page rendered on demand, `<AddToCartLink code="MUG-1" price={Astro.url.searchParams.get("price")}>` hands any visitor a validly signed link at the price they choose. Take prices and other product data only from sources you control, such as your code, content collections or your own CMS. To let customers set a value on purpose, use an [open field](#open-foxy-parameters).
+
 ### What's signed
 
 A signed field's value is fixed: Foxy rejects the add if a customer changes it. An open field is signed so that Foxy accepts any value a customer gives it.

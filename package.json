@@ -1,7 +1,7 @@
 {
   "name": "@foxy.io/astro",
   "version": "0.0.0",
-  "description": "",
+  "description": "Astro integration and components for Foxy Commerce: add-to-cart links and forms with product verification, a mini-cart, customer portal components and members middleware.",
   "type": "module",
   "license": "MIT",
   "repository": {
