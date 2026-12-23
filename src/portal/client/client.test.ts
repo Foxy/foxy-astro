@@ -772,6 +772,72 @@ describe("signOut", () => {
     expect(eventsNamed("foxy:signout")).toHaveLength(1);
   });
 
+  /** A request the test answers when it wants to. */
+  function pending() {
+    let answer!: () => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = () => resolve(new Response(null, { status: 200 }));
+        }),
+    );
+    return () => answer();
+  }
+
+  it("lets the request finish when the page is left", async () => {
+    signedIn();
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 200 }));
+    await client().signOut();
+    expect(call(0).init.keepalive).toBe(true);
+  });
+
+  it("resolves a second call only once the server has answered", async () => {
+    signedIn();
+    const answer = pending();
+    const api = client();
+    const first = api.signOut();
+    tick();
+    let done = false;
+    const second = api.signOut().then(() => (done = true));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(done).toBe(false);
+    answer();
+    await Promise.all([first, second]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(eventsNamed("foxy:signout")).toHaveLength(1);
+  });
+
+  it("announces the sign-out after 10 seconds without an answer", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(NOW);
+    signedIn();
+    pending();
+    const api = client();
+    const signingOut = api.signOut();
+    await vi.advanceTimersByTimeAsync(9_900);
+    expect(eventsNamed("foxy:signout")).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(200);
+    await signingOut;
+    expect(eventsNamed("foxy:signout")).toHaveLength(1);
+    expect(call(0).init.signal).toBeUndefined();
+  });
+
+  it("does not announce a sign-out after someone has signed in again", async () => {
+    signedIn();
+    const answer = pending();
+    fetchMock.mockResolvedValueOnce(
+      json({ ...SIGN_IN, session_token: "next" }),
+    );
+    const api = client();
+    const signingOut = api.signOut();
+    tick();
+    await api.signIn("a@example.com", "pw");
+    answer();
+    await signingOut;
+    expect(api.isSignedIn()).toBe(true);
+    expect(eventsNamed("foxy:signout")).toHaveLength(0);
+  });
+
   it.each([
     ["throws", () => Promise.reject(new TypeError("Failed to fetch"))],
     ["fails", () => Promise.resolve(apiError(500, "x"))],

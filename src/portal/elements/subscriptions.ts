@@ -25,6 +25,8 @@ const MAX_SUBSCRIPTIONS = 300;
 const MAX_REQUESTS = 10;
 /** How long a click on a hosted link waits for a fresh link before it uses the one on the page. */
 const LINK_TIMEOUT_MS = 10_000;
+/** How soon after a click on an email or phone link an unload is put down to it. */
+const HAND_OFF_MS = 1_000;
 
 /**
  * The hosted pages a row links to. Each has the link the page shows, which
@@ -148,14 +150,17 @@ function hostedUrl(
   return url.href;
 }
 
-/** True for a plain primary-button click, which the page may handle itself. */
-const isPlainClick = (event: MouseEvent) =>
-  !event.defaultPrevented &&
+/** True for a primary-button click with no modifier key. */
+const isUnmodified = (event: MouseEvent) =>
   event.button === 0 &&
   !event.metaKey &&
   !event.ctrlKey &&
   !event.shiftKey &&
   !event.altKey;
+
+/** True for a plain primary-button click, which the page may handle itself. */
+const isPlainClick = (event: MouseEvent) =>
+  !event.defaultPrevented && isUnmodified(event);
 
 /** The link a click landed on, if any. */
 function linkOf(event: MouseEvent): HTMLAnchorElement | null {
@@ -175,9 +180,16 @@ const isSelf = (target: string) => !target || /^_self$/i.test(target);
 /** True for the windows that hold this page, when it is in a frame. */
 const isOuter = (target: string) => /^_(top|parent)$/i.test(target);
 
-/** True when a click on `link` takes this page somewhere else, or reloads it. */
+/** True for a link that another program opens, such as an email or phone one. */
+const isHandOff = (link: HTMLAnchorElement) =>
+  !/^(https?|javascript|data|blob):$/.test(link.protocol);
+
+/**
+ * True when a click on `link` takes this page somewhere else, or reloads it.
+ * A click the page handles itself counts too: its own script may move on.
+ */
 function leavesPage(event: MouseEvent, link: HTMLAnchorElement): boolean {
-  if (!isPlainClick(event) || link.hasAttribute("download")) return false;
+  if (!isUnmodified(event) || link.hasAttribute("download")) return false;
   const target = targetOf(link);
   if (!isSelf(target) && !isOuter(target)) return false;
   if (!/^https?:$/.test(link.protocol)) return false;
@@ -543,6 +555,8 @@ export class FoxySubscriptions extends FoxyFormElement {
       }
     };
     const leave = () => settle(null);
+    /** When a link for another program was last clicked. */
+    let handedOff: number | null = null;
 
     this.#waiting.add(link);
     link.setAttribute("aria-busy", "true");
@@ -551,21 +565,46 @@ export class FoxySubscriptions extends FoxyFormElement {
     if (!opened) {
       // The latest thing the customer does wins. Not every browser sends
       // `beforeunload`, so clicks on links are watched too.
-      window.addEventListener("beforeunload", leave, { signal });
+      window.addEventListener(
+        "beforeunload",
+        () => {
+          // An email or phone link can send this without leaving the page.
+          if (
+            handedOff !== null &&
+            performance.now() - handedOff < HAND_OFF_MS
+          ) {
+            return;
+          }
+          leave();
+        },
+        { signal },
+      );
       document.addEventListener("astro:before-preparation", leave, { signal });
       window.addEventListener(
         "click",
         (event) => {
           const next = linkOf(event);
-          if (next && next !== link && leavesPage(event, next)) leave();
+          if (!next || next === link || !isUnmodified(event)) return;
+          if (isHandOff(next)) handedOff = performance.now();
+          else if (leavesPage(event, next)) leave();
         },
-        { signal },
+        // Seen on the way down: the page's scripts may stop it going further.
+        { capture: true, signal },
       );
     }
-    const direct = await this.#directUrl(entry, name, key, signal);
-    // Whoever uses the browser after a sign-out must not get the link.
-    if (direct && (await this.client.sessionKey()) !== key) leave();
-    else settle(direct ?? shown);
+    let direct = await this.#directUrl(entry, name, key, signal);
+    // Some browsers cancel the request for an email or phone link.
+    if (!direct && handedOff !== null && !signal.aborted) {
+      direct = await this.#directUrl(entry, name, key, signal);
+    }
+    // Whoever uses the browser after a sign-out must not get the link. The
+    // session can end while its key is worked out, so it is looked at again.
+    if (
+      direct &&
+      ((await this.client.sessionKey()) !== key || !this.client.isSignedIn())
+    ) {
+      leave();
+    } else settle(direct ?? shown);
   }
 
   /**

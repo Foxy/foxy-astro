@@ -1008,6 +1008,87 @@ describe("foxy-astro-subscriptions: hosted links for the signed-in customer", ()
     await signingOut;
   });
 
+  it("does not open the fresh link when a sign-out starts during the last check", async () => {
+    subscriptions = [withAccess(1)];
+    const release = hold();
+    const element = await mountSignedIn();
+    const link = fieldOf(rows(element)[0], "billing")!;
+    click(link);
+    await requested();
+    const api = getClient({ base });
+    const real = api.sessionKey.bind(api);
+    // The session is read, and ends before the answer arrives.
+    vi.spyOn(api, "sessionKey").mockImplementation(async () => {
+      const key = await real();
+      wipeCookies();
+      return key;
+    });
+    release();
+    await vi.waitFor(() => expect(link.hasAttribute("aria-busy")).toBe(false));
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("opens the fresh link when an email link unloads nothing", async () => {
+    subscriptions = [withAccess(1)];
+    const release = hold();
+    const element = await mountSignedIn();
+    click(fieldOf(rows(element)[0], "billing")!);
+    await requested();
+    click(pageLink("mailto:help@example.com"));
+    // Chromium sends this for a link it hands to another program.
+    window.dispatchEvent(new Event("beforeunload"));
+    release();
+    expect(await navigated()).toBe(
+      "https://shop.example.com/cart?sub_access=a1",
+    );
+  });
+
+  it("asks again when an email link cancels the request", async () => {
+    subscriptions = [withAccess(1)];
+    const element = await mountSignedIn();
+    const listed = respond;
+    let fail!: () => void;
+    respond = (url, init) =>
+      idOf(url).startsWith("/subscriptions/") && oneGets().length === 1
+        ? new Promise((_resolve, reject) => {
+            fail = () => reject(new TypeError("Load failed"));
+          })
+        : listed(url, init);
+    click(fieldOf(rows(element)[0], "billing")!);
+    await requested();
+    click(pageLink("mailto:help@example.com"));
+    // WebKit cancels the request for a link it hands to another program.
+    fail();
+    expect(await navigated()).toBe(
+      "https://shop.example.com/cart?sub_access=a1",
+    );
+    expect(oneGets()).toHaveLength(2);
+  });
+
+  it.each([
+    ["the page's script handles itself", "preventDefault"],
+    ["the page's script keeps to itself", "stopPropagation"],
+  ] as const)(
+    "drops the wait for a click on a link that %s",
+    async (_name, method) => {
+      subscriptions = [withAccess(1)];
+      const release = hold();
+      const element = await mountSignedIn();
+      click(fieldOf(rows(element)[0], "billing")!);
+      await requested();
+      const link = pageLink("https://shop.example.com/cart?name=Mug&price=5");
+      link.addEventListener("click", (event) => {
+        event[method]();
+        // Stops the test browser from following it.
+        event.preventDefault();
+      });
+      click(link);
+      release();
+      await settled();
+      expect(assign).not.toHaveBeenCalled();
+    },
+  );
+
   it("uses today's link when the store has ended the session", async () => {
     subscriptions = [withAccess(1)];
     const element = await mountSignedIn();
